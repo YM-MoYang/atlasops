@@ -1,0 +1,325 @@
+# AtlasOps 项目正向导读
+
+本文用于从零开始重新理解当前仓库。建议按章节顺序阅读，不要先跳到检索或模型部分，因为当前版本仍在构建数据和安全基础。
+
+## 1. 当前版本边界
+
+当前项目已经完成：
+
+- Python 3.12 + uv 工程环境。
+- FastAPI 最小可运行服务。
+- 多租户、用户组、文档版本和有效期的访问控制模型。
+- 双租户合成语料、文档清单、用户清单和 30 道评测题。
+- 数据一致性、ACL 和评测证据合法性测试。
+
+当前项目尚未完成：
+
+- PostgreSQL 表结构和迁移。
+- 文档上传、解析、切块和异步摄取。
+- Qdrant/BM25 索引。
+- 检索、重排、生成和引用接口。
+- Web UI。
+
+因此现在的项目不是完整 RAG Demo，而是后续检索和生成所依赖的“安全数据底座”。
+
+## 2. 框架是怎样创建的
+
+### 第一步：创建隔离工程
+
+在 D 盘建立 `D:\AtlasOps`，使用 `uv` 创建 Python 3.12 环境。所有依赖、测试和虚拟环境都放在项目目录中，不污染全局 Python。
+
+核心文件是 `pyproject.toml`：
+
+- 第 1～10 行声明项目名称、版本和运行依赖 FastAPI、Uvicorn。
+- 第 12～17 行声明测试依赖 Pytest、HTTP 客户端和 Ruff。
+- 第 19～24 行指定 Hatchling 构建后端和 `src/atlasops` 包目录。
+- 第 26～35 行固定 Pytest 和 Ruff 行为。
+
+`uv.lock` 是锁文件，记录所有依赖的精确版本和传递依赖。它用于可复现安装，不用于业务逻辑阅读。
+
+### 第二步：建立最小 Web 服务
+
+`src/atlasops/main.py` 只有 14 行：
+
+- 第 1 行导入 FastAPI。
+- 第 3～7 行创建应用并设置 Swagger 页面显示的标题、描述和版本。
+- 第 10 行声明 `GET /health` 路由。
+- 第 11～13 行返回稳定的健康检查 JSON。
+
+`tests/test_health.py` 第 6～10 行通过 TestClient 验证状态码和响应体。这个测试的意义不是业务功能，而是确认包能被导入、FastAPI 能启动、路由能响应。
+
+### 第三步：先建立安全领域模型
+
+`src/atlasops/access.py` 是实现细节最关键的模块。
+
+| 行号 | 内容 | 作用 |
+|---|---|---|
+| 12～14 | `UserRole` | 定义普通员工和租户管理员 |
+| 17～21 | `AccessDeniedReason` | 区分内部拒绝原因 |
+| 24～47 | `UserContext` | 服务端可信的调用者上下文 |
+| 50～78 | `DocumentAccessScope` | 文档版本的安全元数据 |
+| 81～88 | `RetrievalScope` | 传给检索后端的强制过滤条件 |
+| 91～94 | `AccessDecision` | 访问结果和内部拒绝原因 |
+| 97～119 | `evaluate_document_access` | 集中执行访问判断 |
+| 122～133 | `build_retrieval_scope` | 从认证上下文生成检索过滤条件 |
+
+`UserContext` 使用 `frozen=True`，创建后不可修改；`groups` 使用 `frozenset`，避免被模型或调用方原地追加权限。
+
+`evaluate_document_access` 的判断顺序是：
+
+1. 用户租户必须等于文档租户。
+2. 文档版本必须是当前版本。
+3. 当前时间不能早于生效时间。
+4. 当前时间必须早于失效时间。
+5. 用户组必须与文档 ACL 组有交集。
+
+管理员角色不会自动跳过这些条件。管理员若需要访问文档，仍要拥有匹配 ACL 组或经过独立授权流程。
+
+### 第四步：定义数据与评测契约
+
+`src/atlasops/seed.py` 将种子数据从松散 JSON 转成类型安全对象。
+
+| 行号 | 内容 | 作用 |
+|---|---|---|
+| 22～28 | `QuestionCategory` | 六类评测场景 |
+| 31～36 | `TenantSeed` | 租户及其合法用户组 |
+| 39～54 | `UserSeed` | 用户及转换为 `UserContext` |
+| 57～85 | `DocumentSeed` | 文档版本、路径、ACL 和有效期 |
+| 88～98 | `EvalQuestion` | 问题、答案、证据和禁止证据 |
+| 101～117 | `SeedPack` | 一次加载后的完整只读数据集 |
+| 120～121 | `default_seed_root` | 默认定位 `data/seed` |
+| 124～144 | JSON 加载器 | 支持 JSON 数组和 JSONL |
+| 147～255 | `load_seed_pack` | 加载并执行全部数据一致性检查 |
+
+`load_seed_pack` 的检查顺序：
+
+1. 租户、用户、revision 和问题 ID 必须唯一。
+2. 用户组必须是租户声明过的组。
+3. 文档 ACL 组也必须属于对应租户。
+4. 文档路径不能绝对路径、不能包含 `..`，并且文件必须存在。
+5. 每个逻辑文档在租户范围内必须恰好有一个当前版本。
+6. 可回答问题必须有标准证据；不可回答问题不能有标准证据。
+7. 标准证据必须属于提问用户所在租户且当前可访问。
+8. 权限题的禁止证据必须确实对提问用户不可访问。
+
+路径检查分两层：`DocumentSeed` 第 70～76 行拒绝路径穿越；`load_seed_pack` 第 181～185 行再用 `resolve()` 确认最终文件仍在种子目录中。
+
+## 3. 全部项目文件清单
+
+### 代码与测试
+
+| 文件 | 行数 | 说明 |
+|---|---:|---|
+| `src/atlasops/__init__.py` | 4 | 包标识和版本 |
+| `src/atlasops/main.py` | 14 | FastAPI 应用和健康检查 |
+| `src/atlasops/access.py` | 134 | 租户与文档 ACL |
+| `src/atlasops/seed.py` | 256 | 种子数据和评测集加载校验 |
+| `tests/test_health.py` | 11 | 健康接口测试 |
+| `tests/test_access.py` | 125 | ACL 允许、拒绝和输入校验测试 |
+| `tests/test_seed.py` | 70 | 数据规模、分类、版本和权限一致性测试 |
+
+### 数据清单
+
+| 文件 | 行数 | 说明 |
+|---|---:|---|
+| `data/seed/tenants.json` | 13 | 2 个租户和合法组 |
+| `data/seed/users.jsonl` | 7 | 6 个用户 |
+| `data/seed/documents.jsonl` | 11 | 10 个文档版本 |
+| `data/seed/questions.jsonl` | 31 | 30 道评测题 |
+| `data/seed/README.md` | 6 | 合成数据声明 |
+
+### 语料文件
+
+| 文件 | 行数 | 内容 |
+|---|---:|---|
+| `data/seed/corpus/acme/payment-502-playbook.md` | 25 | 502 触发阈值、P1、应急动作和回滚 |
+| `data/seed/corpus/acme/token-rotation-v1.md` | 10 | 已失效的 90 天生产轮换策略 |
+| `data/seed/corpus/acme/token-rotation-v2.md` | 21 | 当前 30 天策略和 24 小时重叠 |
+| `data/seed/corpus/acme/incident-severity.md` | 13 | P0～P3 响应和沟通表 |
+| `data/seed/corpus/acme/backup-policy.md` | 9 | 加密、35 天保留和季度恢复 |
+| `data/seed/corpus/globex/platform-handbook.md` | 6 | Globex 基础生产规范 |
+| `data/seed/corpus/globex/cache-outage.md` | 13 | 缓存降级阈值和安全操作 |
+| `data/seed/corpus/globex/token-policy.md` | 10 | Globex 60 天 token 策略 |
+| `data/seed/corpus/globex/fee-policy.md` | 10 | 国内、跨境和拒付费用表 |
+| `data/seed/corpus/globex/release-checklist.md` | 11 | canary、指标和签核要求 |
+
+### 配置和项目文档
+
+| 文件 | 行数 | 说明 |
+|---|---:|---|
+| `pyproject.toml` | 36 | 项目元数据、依赖和工具配置 |
+| `uv.lock` | 801 | 依赖锁文件，只使用定向查询 |
+| `.env.example` | 8 | 后续数据库、Qdrant、Redis 和模型配置示例 |
+| `.gitignore` | 26 | 忽略虚拟环境、密钥、本地计划和原始数据 |
+| `README.md` | 47 | 项目入口、启动方式和数据概况 |
+| `CONTRIBUTING.md` | 20 | 上下文安全和代码卫生规范 |
+| `docs/architecture.md` | 62 | 目标链路、离线摄取、权限和引用契约 |
+| `docs/access-control.md` | 20 | ACL 设计原则和领域对象 |
+| `docs/project-walkthrough.md` | 本文件 | 正向阅读指南 |
+
+## 4. 数据之间怎样关联
+
+### 租户与用户
+
+- `tenant-acme` 的合法组：`all`、`ops`、`payments`、`security`、`sales`。
+- `tenant-globex` 的合法组：`all`、`platform`、`security`、`finance`。
+- `acme-sales-1` 只能看到 `all` 和 `sales` 文档，因此不能检索支付手册和备份策略。
+- `globex-platform-1` 能看到平台和发布文档，但不能读取财务费用表。
+
+### 文档版本
+
+- `acme-token-policy` 有两份 revision。
+- `r1` 是已失效的 90 天策略。
+- `r2` 是当前生效的 30 天策略。
+- 评测题只允许把当前 `r2` 当作标准证据，防止旧版本污染答案。
+- 其他逻辑文档各只有一个当前版本。
+
+### 评测题
+
+| 类型 | 数量 | 题号 |
+|---|---:|---|
+| `single_hop` | 10 | q001～q010 |
+| `multi_hop` | 5 | q011～q015 |
+| `table` | 3 | q016～q018 |
+| `version` | 3 | q019～q021 |
+| `no_answer` | 4 | q022～q025 |
+| `permission` | 5 | q026～q030 |
+
+每道题包含提问用户、标准答案、是否可回答、标准证据和禁止证据。权限题通过 `forbidden_evidence` 记录“系统即使检索到也不能返回”的文档。
+
+## 5. 测试与代码的对应关系
+
+### 健康接口
+
+`tests/test_health.py` 验证应用可启动和 `/health` 返回固定结构。
+
+### ACL
+
+`tests/test_access.py` 验证：
+
+- 匹配租户、组和时间时允许访问。
+- 跨租户、非当前版本、未生效、已失效和无组交集时拒绝。
+- 租户管理员不能绕过文档 ACL。
+- 检索范围来自服务端用户上下文。
+- 无时区时间和倒置有效期无法通过模型校验。
+
+### 种子数据
+
+`tests/test_seed.py` 验证：
+
+- 2 个租户、6 个用户、10 个文档版本和 30 道题。
+- 六类问题全部存在。
+- 每个逻辑文档恰有一个当前版本。
+- 权限题的禁止证据确实不可访问。
+- 无答案题没有标准证据。
+
+## 6. 建议的正向阅览顺序
+
+在 `D:\AtlasOps` 中按以下顺序执行。
+
+### 第一步：确认版本状态
+
+```powershell
+git status --short --branch
+git log --oneline --decorate -5
+git ls-files
+```
+
+检查目标：
+
+- 工作区没有未预期修改。
+- `git ls-files` 不包含 `local/`、`.venv/`、日志和密钥。
+
+### 第二步：确认环境
+
+```powershell
+uv sync
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m ruff check .
+```
+
+当前预期结果是 16 个测试通过，Ruff 无错误。FastAPI 测试客户端可能出现 `httpx2` 提示，不影响现有测试。
+
+### 第三步：理解最小服务
+
+依次阅读：
+
+1. `pyproject.toml` 第 1～35 行。
+2. `src/atlasops/main.py` 第 1～13 行。
+3. `tests/test_health.py` 第 1～10 行。
+
+运行：
+
+```powershell
+uv run uvicorn atlasops.main:app --reload
+Invoke-RestMethod http://127.0.0.1:8000/health
+```
+
+### 第四步：理解 ACL
+
+依次阅读：
+
+1. `src/atlasops/access.py` 第 24～47 行，理解可信用户上下文。
+2. 第 50～78 行，理解文档版本安全元数据。
+3. 第 97～119 行，逐条核对访问判断顺序。
+4. `tests/test_access.py` 第 49～124 行，理解每个测试证明什么。
+
+### 第五步：理解数据契约
+
+依次阅读：
+
+1. `src/atlasops/seed.py` 第 22～117 行，理解六个数据模型。
+2. 第 124～144 行，理解 JSON 和 JSONL 如何加载。
+3. 第 147～255 行，按错误检查顺序阅读。
+4. `tests/test_seed.py` 全文。
+
+### 第六步：查看真实数据
+
+```powershell
+Get-Content .\data\seed\tenants.json | ConvertFrom-Json
+Get-Content .\data\seed\users.jsonl | ForEach-Object { $_ | ConvertFrom-Json }
+Get-Content .\data\seed\documents.jsonl | ForEach-Object { $_ | ConvertFrom-Json }
+Get-Content .\data\seed\questions.jsonl | ForEach-Object { $_ | ConvertFrom-Json } |
+    Group-Object category | Format-Table Name,Count
+```
+
+然后再逐个阅读 `data/seed/corpus/acme` 和 `data/seed/corpus/globex` 下的语料。重点观察：
+
+- 文档中的事实能否在评测题标准答案中找到。
+- 历史版本和当前版本是否明确区分。
+- 权限题对应的文档是否确实被 ACL 隔离。
+
+### 第七步：理解整体架构
+
+最后阅读：
+
+1. `docs/architecture.md`，理解目标链路与当前边界。
+2. `docs/access-control.md`，理解检索前置过滤。
+3. `README.md`，了解项目入口和下一步。
+4. `CONTRIBUTING.md`，了解文件和上下文边界。
+
+## 7. 复述检查
+
+完成阅览后，应能不看代码回答：
+
+1. 为什么 ACL 判断必须先检查租户，再检查版本和用户组？
+2. 为什么 `TENANT_ADMIN` 不能自动读取租户内所有文档？
+3. 为什么检索前就要生成 `RetrievalScope`，不能生成后过滤？
+4. 为什么文档需要逻辑 ID、revision ID 和 chunk ID 三种标识？
+5. 为什么每个逻辑文档只能有一个当前 revision？
+6. 为什么可回答题必须有标准证据，而无答案题不能有？
+7. 为什么权限题还要记录禁止证据？
+8. 当前 FastAPI 服务与 ACL/种子数据之间还缺少哪一层连接？
+9. 下一阶段新增数据库和上传接口时，哪些安全校验必须保留？
+
+## 8. 下一阶段
+
+当前最合理的下一步是“文档模型与数据库迁移”，而不是直接接大模型：
+
+1. 建立 tenants、users、groups、document_versions、ingestion_jobs 等表。
+2. 用数据库约束表达唯一租户、唯一当前 revision 和合法组关系。
+3. 提供文档登记和查询 API。
+4. 再进入上传、解析和切块。
+
+只有文档状态、版本和 ACL 稳定后，检索结果才可能可靠、可审计。
+
