@@ -1,0 +1,13 @@
+[
+  {
+    "tenant_id": "tenant-acme",
+    "name": "Acme Cloud",
+    "groups": ["all", "ops", "payments", "security", "sales"]
+  },
+  {
+    "tenant_id": "tenant-globex",
+    "name": "Globex Systems",
+    "groups": ["all", "platform", "security", "finance"]
+  }
+]
+

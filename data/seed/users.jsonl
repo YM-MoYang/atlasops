@@ -1,0 +1,7 @@
+{"tenant_id":"tenant-acme","user_id":"acme-ops-1","display_name":"Acme Operations","groups":["all","ops","payments"],"role":"employee"}
+{"tenant_id":"tenant-acme","user_id":"acme-security-1","display_name":"Acme Security","groups":["all","ops","security"],"role":"employee"}
+{"tenant_id":"tenant-acme","user_id":"acme-sales-1","display_name":"Acme Sales","groups":["all","sales"],"role":"employee"}
+{"tenant_id":"tenant-globex","user_id":"globex-platform-1","display_name":"Globex Platform","groups":["all","platform"],"role":"employee"}
+{"tenant_id":"tenant-globex","user_id":"globex-security-1","display_name":"Globex Security","groups":["all","security"],"role":"employee"}
+{"tenant_id":"tenant-globex","user_id":"globex-finance-1","display_name":"Globex Finance","groups":["all","finance"],"role":"employee"}
+
