@@ -26,6 +26,7 @@ uv run uvicorn atlasops.main:app --reload
 - 10 个文档版本，包含当前版本和历史版本。
 - 30 道初始评测题，覆盖单跳、多跳、表格、版本、无答案和权限场景。
 - 数据来源、版本关系和限制见 [数据卡](docs/data-card.md)。
+- 题型修正与证据校验细节见 [数据质量专项](docs/data-quality-review.md)。
 
 ```powershell
 uv run pytest tests/test_seed.py -q

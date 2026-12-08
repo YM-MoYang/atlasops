@@ -157,6 +157,7 @@
 | `docs/architecture.md` | 62 | 目标链路、离线摄取、权限和引用契约 |
 | `docs/access-control.md` | 20 | ACL 设计原则和领域对象 |
 | `docs/data-card.md` | 61 | 数据来源、分布、版本和限制 |
+| `docs/data-quality-review.md` | 专项 | Day 2 数据校验逐行导读 |
 | `docs/project-walkthrough.md` | 本文件 | 正向阅读指南 |
 
 ## 4. 数据之间怎样关联
@@ -215,7 +216,11 @@
 - 权限题的禁止证据确实不可访问。
 - 无答案题没有标准证据。
 
-## 6. 建议的正向阅览顺序
+## 6. Day 2 数据质量专项
+
+今天的题型修正、加载器约束、统计命令和测试逐行说明已拆分到 [Day 2 数据质量专项](data-quality-review.md)。
+
+## 7. 建议的正向阅览顺序
 
 在 `D:\AtlasOps` 中按以下顺序执行。
 
@@ -300,7 +305,7 @@ Get-Content .\data\seed\questions.jsonl | ForEach-Object { $_ | ConvertFrom-Json
 3. `README.md`，了解项目入口和下一步。
 4. `CONTRIBUTING.md`，了解文件和上下文边界。
 
-## 7. 复述检查
+## 8. 复述检查
 
 完成阅览后，应能不看代码回答：
 
@@ -314,7 +319,7 @@ Get-Content .\data\seed\questions.jsonl | ForEach-Object { $_ | ConvertFrom-Json
 8. 当前 FastAPI 服务与 ACL/种子数据之间还缺少哪一层连接？
 9. 下一阶段新增数据库和上传接口时，哪些安全校验必须保留？
 
-## 8. 下一阶段
+## 9. 下一阶段
 
 当前最合理的下一步是“文档模型与数据库迁移”，而不是直接接大模型：
 
