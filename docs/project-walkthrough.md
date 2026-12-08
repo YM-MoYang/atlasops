@@ -89,7 +89,8 @@
 | 101～117 | `SeedPack` | 一次加载后的完整只读数据集 |
 | 120～121 | `default_seed_root` | 默认定位 `data/seed` |
 | 124～144 | JSON 加载器 | 支持 JSON 数组和 JSONL |
-| 147～255 | `load_seed_pack` | 加载并执行全部数据一致性检查 |
+| 147～277 | `load_seed_pack` | 加载并执行全部数据一致性检查 |
+| 279～292 | `main` | 输出可复现的数据规模统计 |
 
 `load_seed_pack` 的检查顺序：
 
@@ -113,10 +114,10 @@
 | `src/atlasops/__init__.py` | 4 | 包标识和版本 |
 | `src/atlasops/main.py` | 14 | FastAPI 应用和健康检查 |
 | `src/atlasops/access.py` | 134 | 租户与文档 ACL |
-| `src/atlasops/seed.py` | 256 | 种子数据和评测集加载校验 |
+| `src/atlasops/seed.py` | 293 | 种子数据和评测集加载校验 |
 | `tests/test_health.py` | 11 | 健康接口测试 |
 | `tests/test_access.py` | 125 | ACL 允许、拒绝和输入校验测试 |
-| `tests/test_seed.py` | 70 | 数据规模、分类、版本和权限一致性测试 |
+| `tests/test_seed.py` | 85 | 数据规模、分类、版本和权限一致性测试 |
 
 ### 数据清单
 
@@ -150,11 +151,12 @@
 | `pyproject.toml` | 36 | 项目元数据、依赖和工具配置 |
 | `uv.lock` | 801 | 依赖锁文件，只使用定向查询 |
 | `.env.example` | 8 | 后续数据库、Qdrant、Redis 和模型配置示例 |
-| `.gitignore` | 26 | 忽略虚拟环境、密钥、本地计划和原始数据 |
-| `README.md` | 47 | 项目入口、启动方式和数据概况 |
+| `.gitignore` | 27 | 忽略虚拟环境、IDE 元数据、密钥、本地计划和原始数据 |
+| `README.md` | 50 | 项目入口、启动方式和数据概况 |
 | `CONTRIBUTING.md` | 20 | 上下文安全和代码卫生规范 |
 | `docs/architecture.md` | 62 | 目标链路、离线摄取、权限和引用契约 |
 | `docs/access-control.md` | 20 | ACL 设计原则和领域对象 |
+| `docs/data-card.md` | 61 | 数据来源、分布、版本和限制 |
 | `docs/project-walkthrough.md` | 本文件 | 正向阅读指南 |
 
 ## 4. 数据之间怎样关联
@@ -179,8 +181,8 @@
 | 类型 | 数量 | 题号 |
 |---|---:|---|
 | `single_hop` | 10 | q001～q010 |
-| `multi_hop` | 5 | q011～q015 |
-| `table` | 3 | q016～q018 |
+| `multi_hop` | 4 | q011～q013、q015 |
+| `table` | 4 | q014、q016～q018 |
 | `version` | 3 | q019～q021 |
 | `no_answer` | 4 | q022～q025 |
 | `permission` | 5 | q026～q030 |
@@ -238,7 +240,7 @@ uv sync
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-当前预期结果是 16 个测试通过，Ruff 无错误。FastAPI 测试客户端可能出现 `httpx2` 提示，不影响现有测试。
+当前预期结果是 17 个测试通过，Ruff 无错误。FastAPI 测试客户端可能出现 `httpx2` 提示，不影响现有测试。
 
 ### 第三步：理解最小服务
 
@@ -270,7 +272,7 @@ Invoke-RestMethod http://127.0.0.1:8000/health
 
 1. `src/atlasops/seed.py` 第 22～117 行，理解六个数据模型。
 2. 第 124～144 行，理解 JSON 和 JSONL 如何加载。
-3. 第 147～255 行，按错误检查顺序阅读。
+3. 第 147～277 行，按错误检查顺序阅读。
 4. `tests/test_seed.py` 全文。
 
 ### 第六步：查看真实数据

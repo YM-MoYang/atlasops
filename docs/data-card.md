@@ -1,0 +1,61 @@
+# AtlasOps Seed Data Card
+
+## Purpose
+
+The seed pack provides a small, deterministic corpus for developing and evaluating tenant isolation, document versioning, retrieval evidence, table questions, no-answer behavior, and evaluation coverage.
+
+## Contents
+
+- 2 fictional tenants.
+- 6 test users with different access groups.
+- 10 document revisions across 9 logical documents.
+- 10 Markdown corpus files.
+- 30 evaluation questions.
+
+The document manifest is `data/seed/documents.jsonl`; the evaluation set is `data/seed/questions.jsonl`.
+
+## Tenancy
+
+Acme users and documents are isolated from Globex. Every document ACL group must be declared by its tenant. Permission questions contain explicitly forbidden evidence and are not considered successfully answered unless the system refuses access.
+
+## Versioning
+
+The Acme token policy has two revisions:
+
+- `acme-token-policy-r1` is inactive and contains an obsolete 90-day interval.
+- `acme-token-policy-r2` is current and contains the 30-day production interval.
+
+Gold evidence may only reference current revisions.
+
+## Evaluation Distribution
+
+| Category | Count |
+|---|---:|
+| Single-hop | 10 |
+| Multi-hop | 4 |
+| Table | 4 |
+| Version | 3 |
+| No answer | 4 |
+| Permission | 5 |
+| Total | 30 |
+
+Every multi-hop question references at least two documents. Every permission question has forbidden evidence that the requesting user must not access.
+
+## Provenance and License
+
+All corpus files are original fictional content written for this project. They contain no real credentials, customer information, or production procedures. Third-party reuse must retain the project's license and attribution.
+
+## Limitations
+
+- The corpus is deliberately small and is not a general-domain benchmark.
+- The documents do not cover OCR or scanned PDFs.
+- Expected answers are evaluation references, not claims about real companies.
+- The tests validate data contracts and ACL semantics, not retrieval quality yet.
+
+## Validation
+
+```powershell
+uv run pytest tests/test_seed.py -q
+uv run python -m atlasops.seed
+```
+

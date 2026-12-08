@@ -208,6 +208,27 @@ def load_seed_pack(root: Path | None = None) -> SeedPack:
             raise ValueError(
                 f"question {question.question_id} has inconsistent answerability"
             )
+        if (
+            question.category is QuestionCategory.MULTI_HOP
+            and len(question.expected_evidence) < 2
+        ):
+            raise ValueError(
+                f"question {question.question_id} requires at least two evidence chunks"
+            )
+        if (
+            question.category is QuestionCategory.PERMISSION
+            and (question.answerable or not question.forbidden_evidence)
+        ):
+            raise ValueError(
+                f"question {question.question_id} has invalid permission expectations"
+            )
+        if (
+            question.category is QuestionCategory.NO_ANSWER
+            and (question.expected_evidence or question.forbidden_evidence)
+        ):
+            raise ValueError(
+                f"question {question.question_id} has evidence for an unanswerable case"
+            )
 
         for revision_id in [*question.expected_evidence, *question.forbidden_evidence]:
             document = revision_by_id.get(revision_id)
@@ -253,4 +274,20 @@ def load_seed_pack(root: Path | None = None) -> SeedPack:
         documents=documents,
         questions=questions,
     )
+
+
+def main() -> None:
+    pack = load_seed_pack()
+    category_counts = Counter(question.category.value for question in pack.questions)
+
+    print(f"tenants: {len(pack.tenants)}")
+    print(f"users: {len(pack.users)}")
+    print(f"document revisions: {len(pack.documents)}")
+    print(f"questions: {len(pack.questions)}")
+    for category, count in sorted(category_counts.items()):
+        print(f"  {category}: {count}")
+
+
+if __name__ == "__main__":
+    main()
 
