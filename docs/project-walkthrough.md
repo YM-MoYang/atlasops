@@ -11,10 +11,10 @@
 - 多租户、用户组、文档版本和有效期的访问控制模型。
 - 双租户合成语料、文档清单、用户清单和 30 道评测题。
 - 数据一致性、ACL 和评测证据合法性测试。
+- SQLAlchemy 文档模型和首个 Alembic 迁移。
 
 当前项目尚未完成：
 
-- PostgreSQL 表结构和迁移。
 - 文档上传、解析、切块和异步摄取。
 - Qdrant/BM25 索引。
 - 检索、重排、生成和引用接口。
@@ -115,9 +115,13 @@
 | `src/atlasops/main.py` | 14 | FastAPI 应用和健康检查 |
 | `src/atlasops/access.py` | 134 | 租户与文档 ACL |
 | `src/atlasops/seed.py` | 293 | 种子数据和评测集加载校验 |
+| `src/atlasops/db/__init__.py` | 30 | 数据库对象导出 |
+| `src/atlasops/db/base.py` | 19 | SQLAlchemy 声明基类和约束命名 |
+| `src/atlasops/db/models.py` | 294 | 9 张业务表模型 |
 | `tests/test_health.py` | 11 | 健康接口测试 |
 | `tests/test_access.py` | 125 | ACL 允许、拒绝和输入校验测试 |
 | `tests/test_seed.py` | 85 | 数据规模、分类、版本和权限一致性测试 |
+| `tests/test_database.py` | 228 | 模型关系、约束和迁移回放测试 |
 
 ### 数据清单
 
@@ -148,7 +152,10 @@
 
 | 文件 | 行数 | 说明 |
 |---|---:|---|
-| `pyproject.toml` | 36 | 项目元数据、依赖和工具配置 |
+| `pyproject.toml` | 39 | 项目元数据、数据库依赖和工具配置 |
+| `alembic.ini` | 40 | Alembic 配置 |
+| `migrations/env.py` | 60 | Alembic 在线/离线环境 |
+| `migrations/versions/ca25e125ae7a_initial_document_model.py` | 279 | 首个数据库结构迁移 |
 | `uv.lock` | 801 | 依赖锁文件，只使用定向查询 |
 | `.env.example` | 8 | 后续数据库、Qdrant、Redis 和模型配置示例 |
 | `.gitignore` | 27 | 忽略虚拟环境、IDE 元数据、密钥、本地计划和原始数据 |
@@ -158,6 +165,7 @@
 | `docs/access-control.md` | 20 | ACL 设计原则和领域对象 |
 | `docs/data-card.md` | 61 | 数据来源、分布、版本和限制 |
 | `docs/data-quality-review.md` | 专项 | Day 2 数据校验逐行导读 |
+| `docs/database-model.md` | 专项 | 数据库表、关系和约束说明 |
 | `docs/project-walkthrough.md` | 本文件 | 正向阅读指南 |
 
 ## 4. 数据之间怎样关联
@@ -216,6 +224,16 @@
 - 权限题的禁止证据确实不可访问。
 - 无答案题没有标准证据。
 
+### 数据库与迁移
+
+`tests/test_database.py` 验证：
+
+- 首个 Alembic 迁移创建全部 9 张业务表。
+- 租户、用户组、文档、ACL、父子 chunk 和摄取任务可以读写。
+- 同一逻辑文档只能有一个当前 revision。
+- 历史 revision 可以保留。
+- 未声明的租户组会被外键拒绝。
+
 ## 6. Day 2 数据质量专项
 
 今天的题型修正、加载器约束、统计命令和测试逐行说明已拆分到 [Day 2 数据质量专项](data-quality-review.md)。
@@ -245,7 +263,7 @@ uv sync
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-当前预期结果是 17 个测试通过，Ruff 无错误。FastAPI 测试客户端可能出现 `httpx2` 提示，不影响现有测试。
+当前预期结果是 21 个测试通过，Ruff 无错误。FastAPI 测试客户端可能出现 `httpx2` 提示，不影响现有测试。
 
 ### 第三步：理解最小服务
 
@@ -317,16 +335,16 @@ Get-Content .\data\seed\questions.jsonl | ForEach-Object { $_ | ConvertFrom-Json
 6. 为什么可回答题必须有标准证据，而无答案题不能有？
 7. 为什么权限题还要记录禁止证据？
 8. 当前 FastAPI 服务与 ACL/种子数据之间还缺少哪一层连接？
-9. 下一阶段新增数据库和上传接口时，哪些安全校验必须保留？
+9. 上传接口写数据库时必须继续检查哪些租户、ACL 和版本约束？
 
 ## 9. 下一阶段
 
-当前最合理的下一步是“文档模型与数据库迁移”，而不是直接接大模型：
+当前数据库模型和首个迁移已经完成。最合理的下一步是：
 
-1. 建立 tenants、users、groups、document_versions、ingestion_jobs 等表。
-2. 用数据库约束表达唯一租户、唯一当前 revision 和合法组关系。
-3. 提供文档登记和查询 API。
-4. 再进入上传、解析和切块。
+1. 提供文档登记和查询 API。
+2. 实现上传和哈希去重。
+3. 解析 Markdown/TXT/PDF 并生成父子 chunk。
+4. 通过摄取任务把结果写入数据库。
 
-只有文档状态、版本和 ACL 稳定后，检索结果才可能可靠、可审计。
+只有上传、解析和数据库写入链路稳定后，再进入向量索引和检索。
 
