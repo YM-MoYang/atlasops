@@ -16,4 +16,3 @@ class Base(DeclarativeBase):
     """Declarative base with deterministic database constraint names."""
 
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
-

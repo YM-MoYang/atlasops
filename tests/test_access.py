@@ -122,4 +122,3 @@ def test_naive_effective_datetime_is_rejected() -> None:
 def test_invalid_effective_range_is_rejected() -> None:
     with pytest.raises(ValidationError, match="effective_to"):
         make_document(effective_from=NOW, effective_to=NOW)
-

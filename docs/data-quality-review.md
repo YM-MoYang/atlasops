@@ -26,7 +26,7 @@ total: 30
 
 ## 2. 加载器的新增约束
 
-`src/atlasops/seed.py` 第 207 行先验证：
+`src/atlasops/seed.py` 第 195 行先验证：
 
 ```text
 answerable == bool(expected_evidence)
@@ -34,7 +34,7 @@ answerable == bool(expected_evidence)
 
 它保证可回答问题必须有标准证据，不可回答问题没有标准证据。
 
-第 211～215 行增加多跳题规则：
+第 197～200 行增加多跳题规则：
 
 ```python
 if (
@@ -46,14 +46,14 @@ if (
 
 这条规则防止单文档题目污染多跳指标。
 
-第 216～224 行约束权限题：
+第 201～204 行约束权限题：
 
 - 必须标记为不可回答。
 - 必须至少有一个 `forbidden_evidence`。
 
 权限题仅“回答不出来”还不够。测试必须明确哪份无权文档不能进入结果。
 
-第 225～231 行约束无答案题：
+第 205～209 行约束无答案题：
 
 - 不能有标准证据。
 - 不能有禁止证据。
@@ -62,12 +62,12 @@ if (
 
 ## 3. 证据真实性检查
 
-第 233～243 行遍历标准证据和禁止证据：
+第 212～219 行遍历标准证据和禁止证据：
 
 - revision 必须真实存在。
 - 文档租户必须与提问用户租户一致。
 
-第 245～257 行继续验证：
+第 220～239 行继续验证：
 
 - 标准证据必须是当前 revision。
 - 提问用户必须能访问标准证据。
@@ -77,7 +77,7 @@ if (
 
 ## 4. 可执行统计命令
 
-`src/atlasops/seed.py` 第 279～292 行提供模块入口：
+`src/atlasops/seed.py` 第 250～262 行提供模块入口：
 
 ```powershell
 uv run python -m atlasops.seed
@@ -102,7 +102,7 @@ questions: 30
 
 ## 5. 测试对应关系
 
-`tests/test_seed.py` 第 72～84 行新增多跳题证据数量测试：
+`tests/test_seed.py` 第 68～80 行新增多跳题证据数量测试：
 
 ```python
 assert all(
@@ -137,8 +137,8 @@ assert all(
 ## 7. 建议复阅顺序
 
 1. 阅读 `data/seed/questions.jsonl` 第 11～18 行，观察多跳与表格题的差异。
-2. 阅读 `src/atlasops/seed.py` 第 199～277 行，按检查顺序阅读。
-3. 阅读 `tests/test_seed.py` 第 39～84 行，与加载器规则一一对应。
+2. 阅读 `src/atlasops/seed.py` 第 188～248 行，按检查顺序阅读。
+3. 阅读 `tests/test_seed.py` 第 35～80 行，与加载器规则一一对应。
 4. 运行 `.\.venv\Scripts\python.exe -m atlasops.seed`。
 5. 阅读 `docs/data-card.md`，核对统计输出和限制说明。
 

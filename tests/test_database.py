@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -27,7 +28,6 @@ from atlasops.db import (
 from atlasops.db.models import UserRole
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-CHECKSUM = "a" * 64
 NOW = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
 
 
@@ -44,6 +44,7 @@ def make_sqlite_engine(database_path: Path) -> Engine:
 
 
 def add_document_graph(session: Session, *, revision_id: str, is_current: bool) -> None:
+    checksum = sha256(revision_id.encode()).hexdigest()
     if session.get(Tenant, "tenant-a") is None:
         session.add(Tenant(tenant_id="tenant-a", name="Tenant A"))
         session.add_all(
@@ -70,7 +71,7 @@ def add_document_graph(session: Session, *, revision_id: str, is_current: bool) 
             logical_document_id="payment-runbook",
             title="Payment Runbook",
             source_path=f"corpus/{revision_id}.md",
-            checksum=CHECKSUM,
+            checksum=checksum,
             is_current=is_current,
             effective_from=NOW,
             effective_to=NOW + timedelta(days=30),
@@ -168,9 +169,7 @@ def test_document_graph_round_trip(migrated_engine: Engine) -> None:
         )
         session.commit()
 
-        chunk = session.scalar(
-            select(DocumentChunk).where(DocumentChunk.chunk_id == "child-1")
-        )
+        chunk = session.scalar(select(DocumentChunk).where(DocumentChunk.chunk_id == "child-1"))
         job = session.get(IngestionJob, "job-1")
 
         assert chunk is not None
@@ -225,4 +224,3 @@ def test_invalid_acl_group_is_rejected(tmp_path: Path) -> None:
         session.rollback()
 
     engine.dispose()
-

@@ -71,9 +71,7 @@ class Tenant(Base):
         server_default=func.now(),
     )
 
-    __table_args__ = (
-        CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
-    )
+    __table_args__ = (CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),)
 
 
 class TenantGroup(Base):
@@ -179,7 +177,16 @@ class DocumentRevision(Base):
             ["documents.tenant_id", "documents.logical_document_id"],
             ondelete="CASCADE",
         ),
-        UniqueConstraint("tenant_id", "revision_id"),
+        UniqueConstraint(
+            "tenant_id",
+            "revision_id",
+            name="uq_document_revisions_tenant_id",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "checksum",
+            name="uq_document_revisions_tenant_checksum",
+        ),
         CheckConstraint("length(checksum) = 64", name="checksum_is_sha256"),
         CheckConstraint(
             "effective_to IS NULL OR effective_from IS NULL OR effective_to > effective_from",
@@ -291,4 +298,3 @@ class IngestionJob(Base):
         ),
         CheckConstraint("attempts >= 0", name="attempts_is_non_negative"),
     )
-

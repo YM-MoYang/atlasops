@@ -42,7 +42,7 @@ tenants
 
 ### 当前版本唯一
 
-`document_revisions` 上有部分唯一索引：
+`document_revisions` 上有 `(tenant_id, checksum)` 唯一约束，以及部分唯一索引：
 
 ```sql
 CREATE UNIQUE INDEX uq_document_revisions_current
@@ -79,11 +79,15 @@ queued -> running -> succeeded | failed
 
 ## Alembic 迁移
 
-配置文件是 `alembic.ini`，环境入口是 `migrations/env.py`，首个迁移是：
+配置文件是 `alembic.ini`，环境入口是 `migrations/env.py`。
+
+首个迁移：
 
 ```text
 migrations/versions/ca25e125ae7a_initial_document_model.py
 ```
+
+第二个迁移为 `migrations/versions/bfd9b3f6de5e_deduplicate_content_per_tenant.py`，增加租户内 checksum 唯一约束。
 
 升级默认 PostgreSQL 数据库：
 

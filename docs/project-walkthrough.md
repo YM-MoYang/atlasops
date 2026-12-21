@@ -12,10 +12,11 @@
 - 双租户合成语料、文档清单、用户清单和 30 道评测题。
 - 数据一致性、ACL 和评测证据合法性测试。
 - SQLAlchemy 文档模型和首个 Alembic 迁移。
+- 上传 API、SHA-256 去重、内容寻址本地存储和 Markdown/TXT/PDF 基础解析。
 
 当前项目尚未完成：
 
-- 文档上传、解析、切块和异步摄取。
+- 父块扩展、异步摄取队列和重试。
 - Qdrant/BM25 索引。
 - 检索、重排、生成和引用接口。
 - Web UI。
@@ -114,14 +115,22 @@
 | `src/atlasops/__init__.py` | 4 | 包标识和版本 |
 | `src/atlasops/main.py` | 14 | FastAPI 应用和健康检查 |
 | `src/atlasops/access.py` | 134 | 租户与文档 ACL |
-| `src/atlasops/seed.py` | 293 | 种子数据和评测集加载校验 |
+| `src/atlasops/seed.py` | 263 | 种子数据和评测集加载校验 |
 | `src/atlasops/db/__init__.py` | 30 | 数据库对象导出 |
 | `src/atlasops/db/base.py` | 19 | SQLAlchemy 声明基类和约束命名 |
-| `src/atlasops/db/models.py` | 294 | 9 张业务表模型 |
+| `src/atlasops/db/models.py` | 300 | 9 张业务表模型 |
+| `src/atlasops/db/session.py` | 25 | 数据库引擎和 FastAPI 会话依赖 |
+| `src/atlasops/parsing.py` | 175 | Markdown/TXT/PDF 基础解析 |
+| `src/atlasops/storage.py` | 58 | 内容寻址本地对象存储 |
+| `src/atlasops/uploads.py` | 219 | 去重、revision 切换和 chunk 入库服务 |
+| `src/atlasops/api/auth.py` | 25 | 开发期身份头解析 |
+| `src/atlasops/api/uploads.py` | 76 | 上传 HTTP 接口 |
 | `tests/test_health.py` | 11 | 健康接口测试 |
 | `tests/test_access.py` | 125 | ACL 允许、拒绝和输入校验测试 |
 | `tests/test_seed.py` | 85 | 数据规模、分类、版本和权限一致性测试 |
-| `tests/test_database.py` | 228 | 模型关系、约束和迁移回放测试 |
+| `tests/test_database.py` | 226 | 模型关系、约束和迁移回放测试 |
+| `tests/test_parsing.py` | 110 | Markdown、TXT 和 PDF 解析测试 |
+| `tests/test_uploads.py` | 171 | 上传、去重、current revision 与 ACL 测试 |
 
 ### 数据清单
 
@@ -152,20 +161,22 @@
 
 | 文件 | 行数 | 说明 |
 |---|---:|---|
-| `pyproject.toml` | 39 | 项目元数据、数据库依赖和工具配置 |
+| `pyproject.toml` | 41 | 项目元数据、数据库与上传依赖和工具配置 |
 | `alembic.ini` | 40 | Alembic 配置 |
 | `migrations/env.py` | 60 | Alembic 在线/离线环境 |
 | `migrations/versions/ca25e125ae7a_initial_document_model.py` | 279 | 首个数据库结构迁移 |
-| `uv.lock` | 801 | 依赖锁文件，只使用定向查询 |
-| `.env.example` | 8 | 后续数据库、Qdrant、Redis 和模型配置示例 |
+| `migrations/versions/bfd9b3f6de5e_deduplicate_content_per_tenant.py` | 33 | 租户内 checksum 唯一约束 |
+| `uv.lock` | 1118 | 依赖锁文件，只使用定向查询 |
+| `.env.example` | 9 | 数据库、本地存储、Qdrant、Redis 和模型配置示例 |
 | `.gitignore` | 27 | 忽略虚拟环境、IDE 元数据、密钥、本地计划和原始数据 |
-| `README.md` | 50 | 项目入口、启动方式和数据概况 |
+| `README.md` | 53 | 项目入口、启动方式和数据概况 |
 | `CONTRIBUTING.md` | 20 | 上下文安全和代码卫生规范 |
 | `docs/architecture.md` | 62 | 目标链路、离线摄取、权限和引用契约 |
 | `docs/access-control.md` | 20 | ACL 设计原则和领域对象 |
 | `docs/data-card.md` | 61 | 数据来源、分布、版本和限制 |
 | `docs/data-quality-review.md` | 专项 | Day 2 数据校验逐行导读 |
 | `docs/database-model.md` | 专项 | 数据库表、关系和约束说明 |
+| `docs/upload-api.md` | 141 | 上传接口、解析规则、去重和限制 |
 | `docs/project-walkthrough.md` | 本文件 | 正向阅读指南 |
 
 ## 4. 数据之间怎样关联
@@ -234,6 +245,22 @@
 - 历史 revision 可以保留。
 - 未声明的租户组会被外键拒绝。
 
+### 上传与解析
+
+`tests/test_parsing.py` 验证：
+
+- Markdown 保留标题路径。
+- TXT 按段落生成初步 chunk。
+- PDF 保留页码。
+- 不支持的类型和非法 UTF-8 被拒绝。
+
+`tests/test_uploads.py` 验证：
+
+- 上传后创建 revision、ACL、chunk 和摄取任务。
+- 同租户相同 checksum 只保存一次。
+- 新内容替换旧 current revision。
+- 上传者不能授予自己不拥有的 ACL 组。
+
 ## 6. Day 2 数据质量专项
 
 今天的题型修正、加载器约束、统计命令和测试逐行说明已拆分到 [Day 2 数据质量专项](data-quality-review.md)。
@@ -263,7 +290,7 @@ uv sync
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-当前预期结果是 21 个测试通过，Ruff 无错误。FastAPI 测试客户端可能出现 `httpx2` 提示，不影响现有测试。
+当前预期结果是 29 个测试通过，Ruff 无错误。FastAPI 测试客户端可能出现 `httpx2` 提示，不影响现有测试。
 
 ### 第三步：理解最小服务
 
@@ -339,12 +366,10 @@ Get-Content .\data\seed\questions.jsonl | ForEach-Object { $_ | ConvertFrom-Json
 
 ## 9. 下一阶段
 
-当前数据库模型和首个迁移已经完成。最合理的下一步是：
+数据库、上传和基础解析已经完成。最合理的下一步是：
 
-1. 提供文档登记和查询 API。
-2. 实现上传和哈希去重。
-3. 解析 Markdown/TXT/PDF 并生成父子 chunk。
-4. 通过摄取任务把结果写入数据库。
-
-只有上传、解析和数据库写入链路稳定后，再进入向量索引和检索。
+1. 将同步解析改为可重试的异步任务。
+2. 实现父子块、相邻上下文和任务查询 API。
+3. 将本地对象存储抽象替换为可配置对象存储。
+4. 再进入 Dense 索引和检索链路。
 

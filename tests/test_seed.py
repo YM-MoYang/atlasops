@@ -39,9 +39,7 @@ def test_every_logical_document_has_one_current_revision() -> None:
 def test_permission_questions_have_inaccessible_forbidden_evidence() -> None:
     seed = load_seed_pack(PROJECT_ROOT / "data" / "seed")
     permission_questions = [
-        question
-        for question in seed.questions
-        if question.category is QuestionCategory.PERMISSION
+        question for question in seed.questions if question.category is QuestionCategory.PERMISSION
     ]
 
     assert permission_questions
@@ -61,9 +59,7 @@ def test_no_answer_questions_do_not_include_gold_evidence() -> None:
     seed = load_seed_pack(PROJECT_ROOT / "data" / "seed")
 
     no_answer_questions = [
-        question
-        for question in seed.questions
-        if question.category is QuestionCategory.NO_ANSWER
+        question for question in seed.questions if question.category is QuestionCategory.NO_ANSWER
     ]
     assert no_answer_questions
     assert all(not question.expected_evidence for question in no_answer_questions)
@@ -73,13 +69,8 @@ def test_multi_hop_questions_require_multiple_documents() -> None:
     seed = load_seed_pack(PROJECT_ROOT / "data" / "seed")
 
     multi_hop_questions = [
-        question
-        for question in seed.questions
-        if question.category is QuestionCategory.MULTI_HOP
+        question for question in seed.questions if question.category is QuestionCategory.MULTI_HOP
     ]
 
     assert multi_hop_questions
-    assert all(
-        len(question.expected_evidence) >= 2 for question in multi_hop_questions
-    )
-
+    assert all(len(question.expected_evidence) >= 2 for question in multi_hop_questions)

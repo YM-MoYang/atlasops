@@ -110,29 +110,21 @@ class SeedPack:
         return next(user for user in self.users if user.user_id == user_id)
 
     def document_by_revision(self, revision_id: str) -> DocumentSeed:
-        return next(
-            document
-            for document in self.documents
-            if document.revision_id == revision_id
-        )
+        return next(document for document in self.documents if document.revision_id == revision_id)
 
 
 def default_seed_root() -> Path:
     return Path(__file__).resolve().parents[2] / "data" / "seed"
 
 
-def _load_json_array[ModelT: BaseModel](
-    path: Path, model: type[ModelT]
-) -> list[ModelT]:
+def _load_json_array[ModelT: BaseModel](path: Path, model: type[ModelT]) -> list[ModelT]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, list):
         raise ValueError(f"{path.name} must contain a JSON array")
     return [model.model_validate(item) for item in payload]
 
 
-def _load_json_lines[ModelT: BaseModel](
-    path: Path, model: type[ModelT]
-) -> list[ModelT]:
+def _load_json_lines[ModelT: BaseModel](path: Path, model: type[ModelT]) -> list[ModelT]:
     records: list[ModelT] = []
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
@@ -175,14 +167,10 @@ def load_seed_pack(root: Path | None = None) -> SeedPack:
         if tenant is None:
             raise ValueError(f"unknown tenant for document {document.revision_id}")
         if not document.acl_groups.issubset(tenant.groups):
-            raise ValueError(
-                f"document {document.revision_id} contains undeclared tenant groups"
-            )
+            raise ValueError(f"document {document.revision_id} contains undeclared tenant groups")
         source_path = (seed_root / document.source_path).resolve()
         if not source_path.is_relative_to(seed_root) or not source_path.is_file():
-            raise ValueError(
-                f"document {document.revision_id} has an invalid source path"
-            )
+            raise ValueError(f"document {document.revision_id} has an invalid source path")
         document.to_access_scope()
 
     current_counts = Counter(
@@ -205,26 +193,17 @@ def load_seed_pack(root: Path | None = None) -> SeedPack:
         if user is None:
             raise ValueError(f"unknown user for question {question.question_id}")
         if question.answerable != bool(question.expected_evidence):
-            raise ValueError(
-                f"question {question.question_id} has inconsistent answerability"
-            )
-        if (
-            question.category is QuestionCategory.MULTI_HOP
-            and len(question.expected_evidence) < 2
-        ):
+            raise ValueError(f"question {question.question_id} has inconsistent answerability")
+        if question.category is QuestionCategory.MULTI_HOP and len(question.expected_evidence) < 2:
             raise ValueError(
                 f"question {question.question_id} requires at least two evidence chunks"
             )
-        if (
-            question.category is QuestionCategory.PERMISSION
-            and (question.answerable or not question.forbidden_evidence)
+        if question.category is QuestionCategory.PERMISSION and (
+            question.answerable or not question.forbidden_evidence
         ):
-            raise ValueError(
-                f"question {question.question_id} has invalid permission expectations"
-            )
-        if (
-            question.category is QuestionCategory.NO_ANSWER
-            and (question.expected_evidence or question.forbidden_evidence)
+            raise ValueError(f"question {question.question_id} has invalid permission expectations")
+        if question.category is QuestionCategory.NO_ANSWER and (
+            question.expected_evidence or question.forbidden_evidence
         ):
             raise ValueError(
                 f"question {question.question_id} has evidence for an unanswerable case"
@@ -233,29 +212,21 @@ def load_seed_pack(root: Path | None = None) -> SeedPack:
         for revision_id in [*question.expected_evidence, *question.forbidden_evidence]:
             document = revision_by_id.get(revision_id)
             if document is None:
-                raise ValueError(
-                    f"question {question.question_id} references unknown revision"
-                )
+                raise ValueError(f"question {question.question_id} references unknown revision")
             if document.tenant_id != user.tenant_id:
-                raise ValueError(
-                    f"question {question.question_id} references another tenant"
-                )
+                raise ValueError(f"question {question.question_id} references another tenant")
 
         context = user.to_context()
         for revision_id in question.expected_evidence:
             document = revision_by_id[revision_id]
             if not document.is_current:
-                raise ValueError(
-                    f"question {question.question_id} uses non-current evidence"
-                )
+                raise ValueError(f"question {question.question_id} uses non-current evidence")
             decision = evaluate_document_access(
                 context,
                 document.to_access_scope(),
             )
             if not decision.allowed:
-                raise ValueError(
-                    f"question {question.question_id} cannot access its gold evidence"
-                )
+                raise ValueError(f"question {question.question_id} cannot access its gold evidence")
 
         for revision_id in question.forbidden_evidence:
             decision = evaluate_document_access(
@@ -290,4 +261,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

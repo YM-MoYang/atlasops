@@ -60,9 +60,7 @@ class DocumentAccessScope(BaseModel):
 
     @field_validator("effective_from", "effective_to")
     @classmethod
-    def datetimes_must_be_timezone_aware(
-        cls, value: datetime | None
-    ) -> datetime | None:
+    def datetimes_must_be_timezone_aware(cls, value: datetime | None) -> datetime | None:
         if value is not None and value.tzinfo is None:
             raise ValueError("effective datetimes must include a timezone")
         return value
@@ -131,4 +129,3 @@ def build_retrieval_scope(
         allowed_groups=context.groups,
         as_of=at or datetime.now(UTC),
     )
-

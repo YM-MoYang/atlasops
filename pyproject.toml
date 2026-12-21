@@ -7,7 +7,9 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14",
     "fastapi>=0.115",
+    "pypdf>=5.0",
     "psycopg[binary]>=3.2",
+    "python-multipart>=0.0.20",
     "sqlalchemy>=2.0",
     "uvicorn[standard]>=0.34",
 ]
