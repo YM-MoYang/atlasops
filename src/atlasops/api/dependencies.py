@@ -14,7 +14,12 @@ from sqlalchemy.orm import Session
 from atlasops.db.session import get_database_url, get_session
 from atlasops.dense_index import QdrantDenseIndex
 from atlasops.embedding import EmbeddingProvider, FeatureHashEmbedder
+from atlasops.generation import (
+    GenerationProvider,
+    generation_provider_from_environment,
+)
 from atlasops.ingestion import JobDispatcher, run_ingestion_job
+from atlasops.qa import GroundedQAService
 from atlasops.retrieval import DenseRetrievalService
 from atlasops.storage import LocalObjectStore
 
@@ -95,5 +100,28 @@ def get_retrieval_service(
         index,
         embedder,
         min_score=float(os.getenv("ATLASOPS_MIN_RETRIEVAL_SCORE", "0.15")),
+    )
+
+
+def get_generation_provider() -> GenerationProvider:
+    return generation_provider_from_environment()
+
+
+def get_qa_service(
+    retrieval: Annotated[
+        DenseRetrievalService,
+        Depends(get_retrieval_service),
+    ],
+    generator: Annotated[
+        GenerationProvider,
+        Depends(get_generation_provider),
+    ],
+) -> GroundedQAService:
+    return GroundedQAService(
+        retrieval,
+        generator,
+        max_context_chars=int(
+            os.getenv("ATLASOPS_QA_MAX_CONTEXT_CHARS", "8000")
+        ),
     )
 

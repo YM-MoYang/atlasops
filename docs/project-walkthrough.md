@@ -16,12 +16,13 @@
 - 异步摄取 worker、任务查询/重试、对象存储协议和父子块切分。
 - Dense Embedding 适配器、Qdrant collection、批量写入和版本删除。
 - ACL 前置过滤 Dense Top-k、parent 展开、无证据状态和安全检索 API。
+- 检索上下文预算、生成适配器、结构化引用和基于证据的 QA API。
 
 当前项目尚未完成：
 
 - 持久分布式任务队列、自动退避重试和 OCR。
 - BM25/Sparse 索引。
-- BM25、重排、生成和引用接口。
+- BM25、重排、多轮对话和流式输出。
 - Web UI。
 
 因此现在的项目不是完整 RAG Demo，而是后续检索和生成所依赖的“安全数据底座”。
@@ -131,6 +132,8 @@
 | `src/atlasops/dense_index.py` | 307 | Qdrant collection、批量 upsert 与删除 |
 | `src/atlasops/retrieval.py` | 200 | 安全 Dense 检索、数据库复核和 parent 展开 |
 | `src/atlasops/api/retrieval.py` | 76 | 检索 HTTP 接口 |
+| `src/atlasops/generation.py` | 174 | 抽取 fallback 与 OpenAI-compatible 生成适配器 |
+| `src/atlasops/qa.py` / `api/qa.py` | 140 / 79 | 证据上下文、引用验证和问答接口 |
 | `src/atlasops/uploads.py` | 231 | 去重、revision 切换和任务入队服务 |
 | `src/atlasops/api/auth.py` | 25 | 开发期身份头解析 |
 | `src/atlasops/api/dependencies.py` | 50 | 存储与后台任务调度依赖 |
@@ -146,6 +149,7 @@
 | `tests/test_embedding.py` | 43 | 向量确定性、归一化和相关性测试 |
 | `tests/test_dense_index.py` | 337 | Qdrant payload、批次、替换、删除和 100 文档测试 |
 | `tests/test_retrieval.py` | 337 | 租户、ACL、有效期、无答案和 API 检索测试 |
+| `tests/test_generation.py` / `test_qa.py` | 110 / 160 | 生成协议、拒答、引用和 QA API 测试 |
 
 ### 数据清单
 
@@ -183,9 +187,9 @@
 | `migrations/versions/bfd9b3f6de5e_deduplicate_content_per_tenant.py` | 33 | 租户内 checksum 唯一约束 |
 | `migrations/versions/5bf6d13fda4a_add_parent_child_chunk_kind.py` | 43 | 父子块类型及约束 |
 | `uv.lock` | 1336 | 依赖锁文件，只使用定向查询 |
-| `.env.example` | 11 | 数据库、Qdrant、Embedding、存储、Redis 和模型配置示例 |
+| `.env.example` | 14 | 数据库、Qdrant、Embedding、生成、存储、Redis 和模型配置示例 |
 | `.gitignore` | 27 | 忽略虚拟环境、IDE 元数据、密钥、本地计划和原始数据 |
-| `README.md` | 56 | 项目入口、启动方式和数据概况 |
+| `README.md` | 57 | 项目入口、启动方式和数据概况 |
 | `CONTRIBUTING.md` | 20 | 上下文安全和代码卫生规范 |
 | `docs/architecture.md` | 62 | 目标链路、离线摄取、权限和引用契约 |
 | `docs/access-control.md` | 20 | ACL 设计原则和领域对象 |
@@ -315,7 +319,7 @@ uv sync
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-当前预期结果是 48 个测试通过，Ruff 无错误。Qdrant local mode 会提示 payload indexes 只在 server 生效；FastAPI 测试客户端可能出现 `httpx2` 提示。
+当前预期结果是 56 个测试通过，Ruff 无错误。Qdrant local mode 会提示 payload indexes 只在 server 生效；FastAPI 测试客户端可能出现 `httpx2` 提示。
 
 ### 第三步：理解最小服务
 
@@ -391,5 +395,5 @@ Get-Content .\data\seed\questions.jsonl | ForEach-Object { $_ | ConvertFrom-Json
 
 ## 9. 下一阶段
 
-Day 7 安全 Dense 检索已完成；下一步是 BM25/Sparse、Hybrid RRF、Reranker、答案生成和引用评测。
+Day 8 有证据问答已完成；下一步是加强引用契约、BM25/Sparse 与 Hybrid RRF。
 

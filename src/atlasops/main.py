@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from atlasops.api.jobs import router as jobs_router
+from atlasops.api.qa import router as qa_router
 from atlasops.api.retrieval import router as retrieval_router
 from atlasops.api.uploads import router as upload_router
 
@@ -12,6 +13,7 @@ app = FastAPI(
 app.include_router(upload_router)
 app.include_router(jobs_router)
 app.include_router(retrieval_router)
+app.include_router(qa_router)
 
 
 @app.get("/health")
