@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Generator
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import BackgroundTasks
+from fastapi import BackgroundTasks, Depends
+from qdrant_client import QdrantClient
+from sqlalchemy.orm import Session
 
-from atlasops.db.session import get_database_url
+from atlasops.db.session import get_database_url, get_session
+from atlasops.dense_index import QdrantDenseIndex
+from atlasops.embedding import EmbeddingProvider, FeatureHashEmbedder
 from atlasops.ingestion import JobDispatcher, run_ingestion_job
+from atlasops.retrieval import DenseRetrievalService
 from atlasops.storage import LocalObjectStore
 
 
@@ -46,5 +53,47 @@ def get_job_dispatcher(background_tasks: BackgroundTasks) -> JobDispatcher:
         storage_root=str(
             Path(os.getenv("ATLASOPS_STORAGE_DIR", "local/storage")).resolve()
         ),
+    )
+
+
+def get_embedding_provider() -> EmbeddingProvider:
+    return FeatureHashEmbedder(
+        dimension=int(os.getenv("ATLASOPS_EMBEDDING_DIMENSION", "256"))
+    )
+
+
+def get_qdrant_client() -> Generator[QdrantClient]:
+    url = os.getenv("ATLASOPS_QDRANT_URL")
+    client = (
+        QdrantClient(url=url)
+        if url
+        else QdrantClient(
+            path=str(Path(os.getenv("ATLASOPS_QDRANT_PATH", "local/qdrant")).resolve())
+        )
+    )
+    try:
+        yield client
+    finally:
+        client.close()
+
+
+def get_retrieval_service(
+    session: Annotated[Session, Depends(get_session)],
+    client: Annotated[QdrantClient, Depends(get_qdrant_client)],
+    embedder: Annotated[EmbeddingProvider, Depends(get_embedding_provider)],
+) -> DenseRetrievalService:
+    index = QdrantDenseIndex(
+        client,
+        collection_name=os.getenv(
+            "ATLASOPS_QDRANT_COLLECTION",
+            "atlasops_dense",
+        ),
+        vector_size=embedder.dimension,
+    )
+    return DenseRetrievalService(
+        session,
+        index,
+        embedder,
+        min_score=float(os.getenv("ATLASOPS_MIN_RETRIEVAL_SCORE", "0.15")),
     )
 

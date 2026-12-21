@@ -8,10 +8,14 @@ from uuid import NAMESPACE_URL, uuid5
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
+    DatetimeRange,
     Distance,
     FieldCondition,
     Filter,
+    IsNullCondition,
+    MatchAny,
     MatchValue,
+    PayloadField,
     PayloadSchemaType,
     PointStruct,
     VectorParams,
@@ -19,6 +23,7 @@ from qdrant_client.models import (
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from atlasops.access import RetrievalScope
 from atlasops.db.models import (
     DocumentChunk,
     DocumentRevision,
@@ -40,6 +45,13 @@ class DenseIndexResult:
     revision_id: str
     indexed_chunks: int
     batches: int
+
+
+@dataclass(frozen=True)
+class DenseSearchHit:
+    point_id: str
+    score: float
+    payload: dict[str, Any]
 
 
 class QdrantDenseIndex:
@@ -167,6 +179,81 @@ class QdrantDenseIndex:
             ),
             wait=True,
         )
+
+    def search(
+        self,
+        scope: RetrievalScope,
+        *,
+        query_vector: list[float],
+        limit: int,
+        score_threshold: float | None = None,
+    ) -> list[DenseSearchHit]:
+        if not scope.allowed_groups:
+            return []
+        if limit <= 0:
+            raise ValueError("retrieval limit must be positive")
+
+        effective_from_filter = Filter(
+            should=[
+                IsNullCondition(
+                    is_null=PayloadField(key="effective_from"),
+                ),
+                FieldCondition(
+                    key="effective_from",
+                    range=DatetimeRange(lte=scope.as_of),
+                ),
+            ]
+        )
+        effective_to_filter = Filter(
+            should=[
+                IsNullCondition(
+                    is_null=PayloadField(key="effective_to"),
+                ),
+                FieldCondition(
+                    key="effective_to",
+                    range=DatetimeRange(gt=scope.as_of),
+                ),
+            ]
+        )
+        query_filter = Filter(
+            must=[
+                FieldCondition(
+                    key="tenant_id",
+                    match=MatchValue(value=scope.tenant_id),
+                ),
+                FieldCondition(
+                    key="chunk_kind",
+                    match=MatchValue(value="child"),
+                ),
+                FieldCondition(
+                    key="is_current",
+                    match=MatchValue(value=True),
+                ),
+                FieldCondition(
+                    key="acl_groups",
+                    match=MatchAny(any=sorted(scope.allowed_groups)),
+                ),
+                effective_from_filter,
+                effective_to_filter,
+            ]
+        )
+        response = self.client.query_points(
+            collection_name=self.collection_name,
+            query=query_vector,
+            query_filter=query_filter,
+            limit=limit,
+            with_payload=True,
+            with_vectors=False,
+            score_threshold=score_threshold,
+        )
+        return [
+            DenseSearchHit(
+                point_id=str(point.id),
+                score=float(point.score),
+                payload=dict(point.payload or {}),
+            )
+            for point in response.points
+        ]
 
 
 class DenseIndexService:

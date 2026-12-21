@@ -111,7 +111,7 @@ Qdrant local mode 会提示 payload indexes 只对真实 server 生效。这是�
 ## 当前限制
 
 - `FeatureHashEmbedder` 是词法 fallback，不代表生产语义质量。
-- 尚未实现 query embedding 和 Top-k search API，这属于 Day 7。
+- 安全 Top-k search 已在 Day 7 实现，见 `retrieval-api.md`。
 - 尚未把索引步骤自动挂到 worker 成功回调；当前由索引服务显式调用，后续需要独立索引任务状态。
 - 尚未建立 BM25/Sparse 索引。
 

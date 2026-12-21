@@ -10,6 +10,8 @@ AtlasOps 是一个面向研发运维团队的多租户企业 RAG 知识库。项
 - 数据模型：[数据库模型](docs/database-model.md)
 - 上传接口：[文档上传与基础解析](docs/upload-api.md)
 - 向量索引：[Dense 索引设计](docs/dense-index.md)
+- 安全检索：[安全 Dense 检索](docs/retrieval-api.md)
+- 首周验收：[首周安全与数据基础报告](docs/week1-report.md)
 - 逐文件导读：[项目正向导读](docs/project-walkthrough.md)
 
 ## 快速启动

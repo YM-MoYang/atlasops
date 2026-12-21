@@ -15,12 +15,13 @@
 - 上传 API、SHA-256 去重、内容寻址本地存储和 Markdown/TXT/PDF 基础解析。
 - 异步摄取 worker、任务查询/重试、对象存储协议和父子块切分。
 - Dense Embedding 适配器、Qdrant collection、批量写入和版本删除。
+- ACL 前置过滤 Dense Top-k、parent 展开、无证据状态和安全检索 API。
 
 当前项目尚未完成：
 
 - 持久分布式任务队列、自动退避重试和 OCR。
 - BM25/Sparse 索引。
-- 检索、重排、生成和引用接口。
+- BM25、重排、生成和引用接口。
 - Web UI。
 
 因此现在的项目不是完整 RAG Demo，而是后续检索和生成所依赖的“安全数据底座”。
@@ -128,6 +129,8 @@
 | `src/atlasops/ingestion.py` | 173 | 可重试摄取 worker 和任务状态 |
 | `src/atlasops/embedding.py` | 72 | Embedding 协议和确定性哈希 fallback |
 | `src/atlasops/dense_index.py` | 307 | Qdrant collection、批量 upsert 与删除 |
+| `src/atlasops/retrieval.py` | 200 | 安全 Dense 检索、数据库复核和 parent 展开 |
+| `src/atlasops/api/retrieval.py` | 76 | 检索 HTTP 接口 |
 | `src/atlasops/uploads.py` | 231 | 去重、revision 切换和任务入队服务 |
 | `src/atlasops/api/auth.py` | 25 | 开发期身份头解析 |
 | `src/atlasops/api/dependencies.py` | 50 | 存储与后台任务调度依赖 |
@@ -142,6 +145,7 @@
 | `tests/test_uploads.py` | 269 | 上传、任务、去重、worker 与 retry 测试 |
 | `tests/test_embedding.py` | 43 | 向量确定性、归一化和相关性测试 |
 | `tests/test_dense_index.py` | 337 | Qdrant payload、批次、替换、删除和 100 文档测试 |
+| `tests/test_retrieval.py` | 337 | 租户、ACL、有效期、无答案和 API 检索测试 |
 
 ### 数据清单
 
@@ -181,7 +185,7 @@
 | `uv.lock` | 1336 | 依赖锁文件，只使用定向查询 |
 | `.env.example` | 11 | 数据库、Qdrant、Embedding、存储、Redis 和模型配置示例 |
 | `.gitignore` | 27 | 忽略虚拟环境、IDE 元数据、密钥、本地计划和原始数据 |
-| `README.md` | 54 | 项目入口、启动方式和数据概况 |
+| `README.md` | 56 | 项目入口、启动方式和数据概况 |
 | `CONTRIBUTING.md` | 20 | 上下文安全和代码卫生规范 |
 | `docs/architecture.md` | 62 | 目标链路、离线摄取、权限和引用契约 |
 | `docs/access-control.md` | 20 | ACL 设计原则和领域对象 |
@@ -311,7 +315,7 @@ uv sync
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-当前预期结果是 43 个测试通过，Ruff 无错误。Qdrant local mode 会提示 payload indexes 只在 server 生效；FastAPI 测试客户端可能出现 `httpx2` 提示。
+当前预期结果是 48 个测试通过，Ruff 无错误。Qdrant local mode 会提示 payload indexes 只在 server 生效；FastAPI 测试客户端可能出现 `httpx2` 提示。
 
 ### 第三步：理解最小服务
 
@@ -387,10 +391,5 @@ Get-Content .\data\seed\questions.jsonl | ForEach-Object { $_ | ConvertFrom-Json
 
 ## 9. 下一阶段
 
-数据库、异步上传、父子块和 Dense 索引已经完成。最合理的下一步是：
-
-1. 建立 query embedding 和 Dense Top-k 检索。
-2. 把租户、ACL、current 和有效期条件放进 Qdrant filter。
-3. 返回命中 child 并展开 parent 上下文。
-4. 再进入引用、生成和评测。
+Day 7 安全 Dense 检索已完成；下一步是 BM25/Sparse、Hybrid RRF、Reranker、答案生成和引用评测。
 
