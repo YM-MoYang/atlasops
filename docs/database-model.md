@@ -62,6 +62,7 @@ WHERE is_current;
 
 - revision 和顺序号。
 - 正文、token 数量和页码范围。
+- `chunk_kind`：`parent` 或 `child`。
 - JSON 标题路径。
 - 可选的 `parent_chunk_id`。
 
@@ -88,6 +89,8 @@ migrations/versions/ca25e125ae7a_initial_document_model.py
 ```
 
 第二个迁移为 `migrations/versions/bfd9b3f6de5e_deduplicate_content_per_tenant.py`，增加租户内 checksum 唯一约束。
+
+第三个迁移为 `migrations/versions/5bf6d13fda4a_add_parent_child_chunk_kind.py`，增加父子块类型及约束。
 
 升级默认 PostgreSQL 数据库：
 

@@ -233,6 +233,12 @@ class DocumentChunk(Base):
     ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     token_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    chunk_kind: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="child",
+        server_default="child",
+    )
     page_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
     page_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
     heading_path: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
@@ -250,6 +256,10 @@ class DocumentChunk(Base):
         UniqueConstraint("tenant_id", "revision_id", "ordinal"),
         CheckConstraint("ordinal >= 0", name="ordinal_is_non_negative"),
         CheckConstraint("token_count >= 0", name="token_count_is_non_negative"),
+        CheckConstraint(
+            "chunk_kind IN ('parent', 'child')",
+            name="chunk_kind_is_valid",
+        ),
         CheckConstraint(
             "page_end IS NULL OR page_start IS NULL OR page_end >= page_start",
             name="page_range_is_valid",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 from uuid import uuid4
 
 SAFE_SEGMENT_CHARACTERS = frozenset(
@@ -16,6 +17,19 @@ class StoredObject:
     relative_path: str
     checksum: str
     size_bytes: int
+
+
+class ObjectStore(Protocol):
+    def put(
+        self,
+        *,
+        tenant_id: str,
+        checksum: str,
+        filename: str,
+        content: bytes,
+    ) -> StoredObject: ...
+
+    def get(self, relative_path: str) -> bytes: ...
 
 
 class LocalObjectStore:
@@ -56,3 +70,11 @@ class LocalObjectStore:
             checksum=checksum,
             size_bytes=len(content),
         )
+
+    def get(self, relative_path: str) -> bytes:
+        candidate = (self.root / relative_path).resolve()
+        if not candidate.is_relative_to(self.root):
+            raise ValueError("object path escapes the configured storage root")
+        if not candidate.is_file():
+            raise FileNotFoundError(relative_path)
+        return candidate.read_bytes()

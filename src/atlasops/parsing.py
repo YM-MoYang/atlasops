@@ -10,6 +10,12 @@ from pathlib import Path
 from pypdf import PdfReader
 
 HEADING_PATTERN = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+MEDIA_TYPES_BY_SUFFIX = {
+    ".md": "text/markdown",
+    ".markdown": "text/markdown",
+    ".txt": "text/plain",
+    ".pdf": "application/pdf",
+}
 
 
 class ParseError(ValueError):
@@ -173,3 +179,13 @@ def parse_document(filename: str, content: bytes) -> ParsedDocument:
     if suffix == ".pdf":
         return _parse_pdf(content)
     raise UnsupportedFileType(f"unsupported file type: {suffix or 'no extension'}")
+
+
+def detect_media_type(filename: str) -> str:
+    suffix = Path(filename).suffix.lower()
+    media_type = MEDIA_TYPES_BY_SUFFIX.get(suffix)
+    if media_type is None:
+        raise UnsupportedFileType(
+            f"unsupported file type: {suffix or 'no extension'}"
+        )
+    return media_type

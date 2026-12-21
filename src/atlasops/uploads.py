@@ -21,8 +21,9 @@ from atlasops.db.models import (
     Tenant,
     TenantGroup,
 )
-from atlasops.parsing import parse_document
-from atlasops.storage import LocalObjectStore
+from atlasops.ingestion import JobDispatcher
+from atlasops.parsing import detect_media_type
+from atlasops.storage import ObjectStore
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
@@ -43,13 +44,22 @@ class UploadResult:
     checksum: str
     deduplicated: bool
     chunk_count: int
-    media_type: str | None
+    parent_count: int
+    child_count: int
+    media_type: str
+    status: str
 
 
 class UploadService:
-    def __init__(self, session: Session, object_store: LocalObjectStore) -> None:
+    def __init__(
+        self,
+        session: Session,
+        object_store: ObjectStore,
+        dispatcher: JobDispatcher,
+    ) -> None:
         self.session = session
         self.object_store = object_store
+        self.dispatcher = dispatcher
 
     def upload(
         self,
@@ -65,6 +75,7 @@ class UploadService:
             raise UploadError("uploaded file is empty")
         if len(content) > MAX_UPLOAD_BYTES:
             raise UploadError("uploaded file exceeds the 20 MB limit")
+        media_type = detect_media_type(filename)
         if self.session.get(Tenant, context.tenant_id) is None:
             raise UploadError("current tenant does not exist")
 
@@ -96,7 +107,6 @@ class UploadService:
         if existing is not None:
             return self._deduplicated_result(existing)
 
-        parsed = parse_document(filename, content)
         stored = self.object_store.put(
             tenant_id=context.tenant_id,
             checksum=checksum,
@@ -154,32 +164,16 @@ class UploadService:
             )
             for group_name in normalized_groups
         )
-        self.session.add_all(
-            DocumentChunk(
-                chunk_id=f"{revision_id}:{chunk.ordinal}",
-                tenant_id=context.tenant_id,
-                revision_id=revision_id,
-                ordinal=chunk.ordinal,
-                content=chunk.text,
-                token_count=chunk.token_count,
-                page_start=chunk.page_start,
-                page_end=chunk.page_end,
-                heading_path=list(chunk.heading_path),
-            )
-            for chunk in parsed.chunks
-        )
         self.session.add(
             IngestionJob(
                 job_id=job_id,
                 tenant_id=context.tenant_id,
                 revision_id=revision_id,
-                status=IngestionStatus.SUCCEEDED,
-                attempts=1,
-                started_at=now,
-                completed_at=now,
+                status=IngestionStatus.QUEUED,
             )
         )
         self.session.commit()
+        self.dispatcher.enqueue(job_id)
 
         return UploadResult(
             revision_id=revision_id,
@@ -187,8 +181,11 @@ class UploadService:
             job_id=job_id,
             checksum=checksum,
             deduplicated=False,
-            chunk_count=len(parsed.chunks),
-            media_type=parsed.media_type,
+            chunk_count=0,
+            parent_count=0,
+            child_count=0,
+            media_type=media_type,
+            status=IngestionStatus.QUEUED.value,
         )
 
     def _deduplicated_result(self, revision: DocumentRevision) -> UploadResult:
@@ -200,20 +197,35 @@ class UploadService:
             )
             .order_by(IngestionJob.created_at.desc())
         )
-        chunk_count = self.session.scalar(
+        parent_count = self.session.scalar(
             select(func.count())
             .select_from(DocumentChunk)
             .where(
                 DocumentChunk.tenant_id == revision.tenant_id,
                 DocumentChunk.revision_id == revision.revision_id,
+                DocumentChunk.chunk_kind == "parent",
             )
         )
+        child_count = self.session.scalar(
+            select(func.count())
+            .select_from(DocumentChunk)
+            .where(
+                DocumentChunk.tenant_id == revision.tenant_id,
+                DocumentChunk.revision_id == revision.revision_id,
+                DocumentChunk.chunk_kind == "child",
+            )
+        )
+        parent_total = int(parent_count or 0)
+        child_total = int(child_count or 0)
         return UploadResult(
             revision_id=revision.revision_id,
             logical_document_id=revision.logical_document_id,
             job_id=job.job_id if job else None,
             checksum=revision.checksum,
             deduplicated=True,
-            chunk_count=int(chunk_count or 0),
-            media_type=None,
+            chunk_count=parent_total + child_total,
+            parent_count=parent_total,
+            child_count=child_total,
+            media_type=detect_media_type(revision.source_path),
+            status=job.status.value if job else IngestionStatus.QUEUED.value,
         )

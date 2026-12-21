@@ -13,10 +13,11 @@
 - 数据一致性、ACL 和评测证据合法性测试。
 - SQLAlchemy 文档模型和首个 Alembic 迁移。
 - 上传 API、SHA-256 去重、内容寻址本地存储和 Markdown/TXT/PDF 基础解析。
+- 异步摄取 worker、任务查询/重试、对象存储协议和父子块切分。
 
 当前项目尚未完成：
 
-- 父块扩展、异步摄取队列和重试。
+- 持久分布式任务队列、自动退避重试和 OCR。
 - Qdrant/BM25 索引。
 - 检索、重排、生成和引用接口。
 - Web UI。
@@ -121,16 +122,21 @@
 | `src/atlasops/db/models.py` | 300 | 9 张业务表模型 |
 | `src/atlasops/db/session.py` | 25 | 数据库引擎和 FastAPI 会话依赖 |
 | `src/atlasops/parsing.py` | 175 | Markdown/TXT/PDF 基础解析 |
-| `src/atlasops/storage.py` | 58 | 内容寻址本地对象存储 |
-| `src/atlasops/uploads.py` | 219 | 去重、revision 切换和 chunk 入库服务 |
+| `src/atlasops/storage.py` | 80 | ObjectStore 协议和本地内容寻址存储 |
+| `src/atlasops/chunking.py` | 179 | parent/child 块切分 |
+| `src/atlasops/ingestion.py` | 173 | 可重试摄取 worker 和任务状态 |
+| `src/atlasops/uploads.py` | 231 | 去重、revision 切换和任务入队服务 |
 | `src/atlasops/api/auth.py` | 25 | 开发期身份头解析 |
-| `src/atlasops/api/uploads.py` | 76 | 上传 HTTP 接口 |
+| `src/atlasops/api/dependencies.py` | 50 | 存储与后台任务调度依赖 |
+| `src/atlasops/api/uploads.py` | 80 | 上传 HTTP 接口 |
+| `src/atlasops/api/jobs.py` | 80 | 摄取任务查询和重试接口 |
 | `tests/test_health.py` | 11 | 健康接口测试 |
 | `tests/test_access.py` | 125 | ACL 允许、拒绝和输入校验测试 |
 | `tests/test_seed.py` | 85 | 数据规模、分类、版本和权限一致性测试 |
 | `tests/test_database.py` | 226 | 模型关系、约束和迁移回放测试 |
 | `tests/test_parsing.py` | 110 | Markdown、TXT 和 PDF 解析测试 |
-| `tests/test_uploads.py` | 171 | 上传、去重、current revision 与 ACL 测试 |
+| `tests/test_chunking.py` | 106 | 父子块预算、标题分组和页码测试 |
+| `tests/test_uploads.py` | 269 | 上传、任务、去重、worker 与 retry 测试 |
 
 ### 数据清单
 
@@ -166,6 +172,7 @@
 | `migrations/env.py` | 60 | Alembic 在线/离线环境 |
 | `migrations/versions/ca25e125ae7a_initial_document_model.py` | 279 | 首个数据库结构迁移 |
 | `migrations/versions/bfd9b3f6de5e_deduplicate_content_per_tenant.py` | 33 | 租户内 checksum 唯一约束 |
+| `migrations/versions/5bf6d13fda4a_add_parent_child_chunk_kind.py` | 43 | 父子块类型及约束 |
 | `uv.lock` | 1118 | 依赖锁文件，只使用定向查询 |
 | `.env.example` | 9 | 数据库、本地存储、Qdrant、Redis 和模型配置示例 |
 | `.gitignore` | 27 | 忽略虚拟环境、IDE 元数据、密钥、本地计划和原始数据 |
@@ -176,7 +183,7 @@
 | `docs/data-card.md` | 61 | 数据来源、分布、版本和限制 |
 | `docs/data-quality-review.md` | 专项 | Day 2 数据校验逐行导读 |
 | `docs/database-model.md` | 专项 | 数据库表、关系和约束说明 |
-| `docs/upload-api.md` | 141 | 上传接口、解析规则、去重和限制 |
+| `docs/upload-api.md` | 142 | 上传、异步任务、父子块和限制 |
 | `docs/project-walkthrough.md` | 本文件 | 正向阅读指南 |
 
 ## 4. 数据之间怎样关联
@@ -260,6 +267,10 @@
 - 同租户相同 checksum 只保存一次。
 - 新内容替换旧 current revision。
 - 上传者不能授予自己不拥有的 ACL 组。
+- 上传后任务保持 queued 并进入 dispatcher。
+- worker 把 queued 任务推进到 succeeded。
+- parent/child chunk 通过外键关系连接。
+- 失败任务可以通过 retry API 回到 queued。
 
 ## 6. Day 2 数据质量专项
 
@@ -290,7 +301,7 @@ uv sync
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-当前预期结果是 29 个测试通过，Ruff 无错误。FastAPI 测试客户端可能出现 `httpx2` 提示，不影响现有测试。
+当前预期结果是 35 个测试通过，Ruff 无错误。FastAPI 测试客户端可能出现 `httpx2` 提示，不影响现有测试。
 
 ### 第三步：理解最小服务
 
@@ -366,10 +377,10 @@ Get-Content .\data\seed\questions.jsonl | ForEach-Object { $_ | ConvertFrom-Json
 
 ## 9. 下一阶段
 
-数据库、上传和基础解析已经完成。最合理的下一步是：
+数据库、异步上传和父子块已经完成。最合理的下一步是：
 
-1. 将同步解析改为可重试的异步任务。
-2. 实现父子块、相邻上下文和任务查询 API。
-3. 将本地对象存储抽象替换为可配置对象存储。
-4. 再进入 Dense 索引和检索链路。
+1. 建立 Embedding 适配器和 Dense 索引。
+2. 将 child 写入向量索引并保留 parent 上下文。
+3. 实现带租户和 ACL 过滤的 Top-k 检索。
+4. 再进入引用、生成和评测。
 
