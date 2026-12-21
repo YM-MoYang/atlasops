@@ -14,11 +14,12 @@
 - SQLAlchemy 文档模型和首个 Alembic 迁移。
 - 上传 API、SHA-256 去重、内容寻址本地存储和 Markdown/TXT/PDF 基础解析。
 - 异步摄取 worker、任务查询/重试、对象存储协议和父子块切分。
+- Dense Embedding 适配器、Qdrant collection、批量写入和版本删除。
 
 当前项目尚未完成：
 
 - 持久分布式任务队列、自动退避重试和 OCR。
-- Qdrant/BM25 索引。
+- BM25/Sparse 索引。
 - 检索、重排、生成和引用接口。
 - Web UI。
 
@@ -125,6 +126,8 @@
 | `src/atlasops/storage.py` | 80 | ObjectStore 协议和本地内容寻址存储 |
 | `src/atlasops/chunking.py` | 179 | parent/child 块切分 |
 | `src/atlasops/ingestion.py` | 173 | 可重试摄取 worker 和任务状态 |
+| `src/atlasops/embedding.py` | 72 | Embedding 协议和确定性哈希 fallback |
+| `src/atlasops/dense_index.py` | 307 | Qdrant collection、批量 upsert 与删除 |
 | `src/atlasops/uploads.py` | 231 | 去重、revision 切换和任务入队服务 |
 | `src/atlasops/api/auth.py` | 25 | 开发期身份头解析 |
 | `src/atlasops/api/dependencies.py` | 50 | 存储与后台任务调度依赖 |
@@ -137,6 +140,8 @@
 | `tests/test_parsing.py` | 110 | Markdown、TXT 和 PDF 解析测试 |
 | `tests/test_chunking.py` | 106 | 父子块预算、标题分组和页码测试 |
 | `tests/test_uploads.py` | 269 | 上传、任务、去重、worker 与 retry 测试 |
+| `tests/test_embedding.py` | 43 | 向量确定性、归一化和相关性测试 |
+| `tests/test_dense_index.py` | 337 | Qdrant payload、批次、替换、删除和 100 文档测试 |
 
 ### 数据清单
 
@@ -167,16 +172,16 @@
 
 | 文件 | 行数 | 说明 |
 |---|---:|---|
-| `pyproject.toml` | 41 | 项目元数据、数据库与上传依赖和工具配置 |
+| `pyproject.toml` | 42 | 项目元数据、数据库/上传/Qdrant 依赖和工具配置 |
 | `alembic.ini` | 40 | Alembic 配置 |
 | `migrations/env.py` | 60 | Alembic 在线/离线环境 |
 | `migrations/versions/ca25e125ae7a_initial_document_model.py` | 279 | 首个数据库结构迁移 |
 | `migrations/versions/bfd9b3f6de5e_deduplicate_content_per_tenant.py` | 33 | 租户内 checksum 唯一约束 |
 | `migrations/versions/5bf6d13fda4a_add_parent_child_chunk_kind.py` | 43 | 父子块类型及约束 |
-| `uv.lock` | 1118 | 依赖锁文件，只使用定向查询 |
-| `.env.example` | 9 | 数据库、本地存储、Qdrant、Redis 和模型配置示例 |
+| `uv.lock` | 1336 | 依赖锁文件，只使用定向查询 |
+| `.env.example` | 11 | 数据库、Qdrant、Embedding、存储、Redis 和模型配置示例 |
 | `.gitignore` | 27 | 忽略虚拟环境、IDE 元数据、密钥、本地计划和原始数据 |
-| `README.md` | 53 | 项目入口、启动方式和数据概况 |
+| `README.md` | 54 | 项目入口、启动方式和数据概况 |
 | `CONTRIBUTING.md` | 20 | 上下文安全和代码卫生规范 |
 | `docs/architecture.md` | 62 | 目标链路、离线摄取、权限和引用契约 |
 | `docs/access-control.md` | 20 | ACL 设计原则和领域对象 |
@@ -184,6 +189,7 @@
 | `docs/data-quality-review.md` | 专项 | Day 2 数据校验逐行导读 |
 | `docs/database-model.md` | 专项 | 数据库表、关系和约束说明 |
 | `docs/upload-api.md` | 142 | 上传、异步任务、父子块和限制 |
+| `docs/dense-index.md` | 117 | Embedding、Qdrant schema、批量和删除设计 |
 | `docs/project-walkthrough.md` | 本文件 | 正向阅读指南 |
 
 ## 4. 数据之间怎样关联
@@ -272,6 +278,10 @@
 - parent/child chunk 通过外键关系连接。
 - 失败任务可以通过 retry API 回到 queued。
 
+### Dense 索引
+
+`tests/test_embedding.py` 与 `tests/test_dense_index.py` 验证确定性向量、child-only payload、批次写入、旧版本清理、删除和 100 文档索引；详细设计见 [Dense 索引设计](dense-index.md)。
+
 ## 6. Day 2 数据质量专项
 
 今天的题型修正、加载器约束、统计命令和测试逐行说明已拆分到 [Day 2 数据质量专项](data-quality-review.md)。
@@ -301,7 +311,7 @@ uv sync
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-当前预期结果是 35 个测试通过，Ruff 无错误。FastAPI 测试客户端可能出现 `httpx2` 提示，不影响现有测试。
+当前预期结果是 43 个测试通过，Ruff 无错误。Qdrant local mode 会提示 payload indexes 只在 server 生效；FastAPI 测试客户端可能出现 `httpx2` 提示。
 
 ### 第三步：理解最小服务
 
@@ -377,10 +387,10 @@ Get-Content .\data\seed\questions.jsonl | ForEach-Object { $_ | ConvertFrom-Json
 
 ## 9. 下一阶段
 
-数据库、异步上传和父子块已经完成。最合理的下一步是：
+数据库、异步上传、父子块和 Dense 索引已经完成。最合理的下一步是：
 
-1. 建立 Embedding 适配器和 Dense 索引。
-2. 将 child 写入向量索引并保留 parent 上下文。
-3. 实现带租户和 ACL 过滤的 Top-k 检索。
+1. 建立 query embedding 和 Dense Top-k 检索。
+2. 把租户、ACL、current 和有效期条件放进 Qdrant filter。
+3. 返回命中 child 并展开 parent 上下文。
 4. 再进入引用、生成和评测。
 
