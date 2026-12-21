@@ -4,7 +4,11 @@ from fastapi.testclient import TestClient
 
 from atlasops.access import UserContext
 from atlasops.api.dependencies import get_qa_service
-from atlasops.generation import EvidencePassage, GenerationResult
+from atlasops.generation import (
+    EvidencePassage,
+    GenerationCitation,
+    GenerationResult,
+)
 from atlasops.main import app
 from atlasops.qa import GroundedQAService
 from atlasops.retrieval import RetrievalResult, RetrievedChunk
@@ -23,6 +27,12 @@ HIT = RetrievedChunk(
     page_start=2,
     page_end=3,
     heading_path=("Runbook", "Rollback"),
+)
+VALID_CITATIONS = (
+    GenerationCitation(
+        source_id="S1",
+        quote="Rollback the previous payment release.",
+    ),
 )
 
 
@@ -47,8 +57,13 @@ class FakeRetrieval:
 
 
 class FakeGenerator:
-    def __init__(self, source_ids: tuple[str, ...]) -> None:
-        self.source_ids = source_ids
+    def __init__(
+        self,
+        citations: tuple[GenerationCitation, ...],
+        answer: str = "Rollback the previous payment release.",
+    ) -> None:
+        self.citations = citations
+        self.answer = answer
         self.evidence: tuple[EvidencePassage, ...] = ()
 
     def generate(
@@ -58,8 +73,8 @@ class FakeGenerator:
     ) -> GenerationResult:
         self.evidence = evidence
         return GenerationResult(
-            answer="Rollback the previous payment release.",
-            source_ids=self.source_ids,
+            answer=self.answer,
+            citations=self.citations,
             model="fake-model",
         )
 
@@ -74,7 +89,7 @@ def context() -> UserContext:
 
 def test_qa_returns_answer_and_structured_citation() -> None:
     retrieval = FakeRetrieval((HIT,))
-    generator = FakeGenerator(("S1",))
+    generator = FakeGenerator(VALID_CITATIONS)
     service = GroundedQAService(retrieval, generator)
 
     result = service.answer(context(), "How should payment be rolled back?")
@@ -90,11 +105,16 @@ def test_qa_returns_answer_and_structured_citation() -> None:
     assert citation.chunk_id == "rev:child"
     assert citation.revision_id == "rev"
     assert citation.page_start == 2
+    assert citation.page_end == 3
+    assert citation.quote == "Rollback the previous payment release."
+    assert citation.evidence_field == "parent"
+    assert citation.evidence_start > 0
+    assert result.validation_errors == ()
 
 
 def test_qa_refuses_without_retrieval_evidence() -> None:
     retrieval = FakeRetrieval(())
-    generator = FakeGenerator(("S1",))
+    generator = FakeGenerator(VALID_CITATIONS)
     service = GroundedQAService(retrieval, generator)
 
     result = service.answer(context(), "What is the weather on Mars?")
@@ -103,23 +123,40 @@ def test_qa_refuses_without_retrieval_evidence() -> None:
     assert result.citations == ()
     assert result.model is None
     assert generator.evidence == ()
+    assert result.validation_errors == ("no_retrieval_evidence",)
 
 
 def test_qa_rejects_citation_ids_not_in_evidence() -> None:
     service = GroundedQAService(
         FakeRetrieval((HIT,)),
-        FakeGenerator(("S99",)),
+        FakeGenerator(
+            (
+                GenerationCitation(
+                    source_id="S99",
+                    quote="Rollback the previous payment release.",
+                ),
+            )
+        ),
     )
 
     result = service.answer(context(), "How should payment be rolled back?")
 
-    assert result.status == "insufficient_evidence"
+    assert result.status == "citation_validation_failed"
     assert result.citations == ()
     assert result.model is None
+    assert "unknown_source_id:S99" in result.validation_errors
+    assert "answer_not_supported_by_quotes" in result.validation_errors
 
 
 def test_qa_context_budget_truncates_parent_context() -> None:
-    generator = FakeGenerator(("S1",))
+    generator = FakeGenerator(
+        (
+            GenerationCitation(
+                source_id="S1",
+                quote="Rollback the previous",
+            ),
+        )
+    )
     service = GroundedQAService(
         FakeRetrieval((HIT,)),
         generator,
@@ -130,12 +167,14 @@ def test_qa_context_budget_truncates_parent_context() -> None:
 
     assert len(generator.evidence) == 1
     assert len(generator.evidence[0].text) == 20
+    result = service.answer(context(), "How should payment be rolled back?")
+    assert result.status == "citation_validation_failed"
 
 
 def test_qa_api_returns_answer_and_citations() -> None:
     service = GroundedQAService(
         FakeRetrieval((HIT,)),
-        FakeGenerator(("S1",)),
+        FakeGenerator(VALID_CITATIONS),
     )
     app.dependency_overrides[get_qa_service] = lambda: service
     client = TestClient(app)
@@ -157,4 +196,11 @@ def test_qa_api_returns_answer_and_citations() -> None:
     assert payload["answer"] == "Rollback the previous payment release."
     assert payload["citations"][0]["source_id"] == "S1"
     assert payload["citations"][0]["revision_id"] == "rev"
+    assert payload["citations"][0]["quote"] == (
+        "Rollback the previous payment release."
+    )
+    assert payload["citations"][0]["evidence_end"] > payload["citations"][0][
+        "evidence_start"
+    ]
+    assert payload["validation_errors"] == []
 

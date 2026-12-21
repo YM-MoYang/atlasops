@@ -5,20 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from atlasops.access import UserContext
+from atlasops.citations import CitationValidator, ValidatedCitation
 from atlasops.generation import EvidencePassage, GenerationProvider
 from atlasops.retrieval import DenseRetrievalService, RetrievedChunk
-
-
-@dataclass(frozen=True)
-class AnswerCitation:
-    source_id: str
-    chunk_id: str
-    parent_chunk_id: str | None
-    logical_document_id: str
-    revision_id: str
-    page_start: int | None
-    page_end: int | None
-    heading_path: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -26,8 +15,9 @@ class AnswerResult:
     question: str
     answer: str
     status: str
-    citations: tuple[AnswerCitation, ...]
+    citations: tuple[ValidatedCitation, ...]
     model: str | None
+    validation_errors: tuple[str, ...] = ()
 
 
 class GroundedQAService:
@@ -37,12 +27,14 @@ class GroundedQAService:
         generator: GenerationProvider,
         *,
         max_context_chars: int = 8000,
+        citation_validator: CitationValidator | None = None,
     ) -> None:
         if max_context_chars <= 0:
             raise ValueError("max_context_chars must be positive")
         self.retrieval = retrieval
         self.generator = generator
         self.max_context_chars = max_context_chars
+        self.citation_validator = citation_validator or CitationValidator()
 
     def answer(
         self,
@@ -69,25 +61,32 @@ class GroundedQAService:
         }
         evidence = self._build_evidence(retrieval_result.hits, hit_by_source)
         generated = self.generator.generate(normalized_question, evidence)
-        cited_ids = tuple(
-            dict.fromkeys(
-                source_id
-                for source_id in generated.source_ids
-                if source_id in hit_by_source
+        evidence_by_source = {
+            passage.source_id: passage for passage in evidence
+        }
+        validation = self.citation_validator.validate(
+            answer=generated.answer,
+            citations=generated.citations,
+            evidence_by_source=evidence_by_source,
+            hit_by_source=hit_by_source,
+        )
+        if not validation.valid:
+            return AnswerResult(
+                question=normalized_question,
+                answer=(
+                    "The generated answer was rejected because its citations "
+                    "could not be validated."
+                ),
+                status="citation_validation_failed",
+                citations=(),
+                model=None,
+                validation_errors=validation.errors,
             )
-        )
-        if not cited_ids:
-            return self._insufficient(normalized_question)
-
-        citations = tuple(
-            self._citation(source_id, hit_by_source[source_id])
-            for source_id in cited_ids
-        )
         return AnswerResult(
             question=normalized_question,
             answer=generated.answer,
             status="answered",
-            citations=citations,
+            citations=validation.citations,
             model=generated.model,
         )
 
@@ -116,19 +115,6 @@ class GroundedQAService:
         return tuple(passages)
 
     @staticmethod
-    def _citation(source_id: str, hit: RetrievedChunk) -> AnswerCitation:
-        return AnswerCitation(
-            source_id=source_id,
-            chunk_id=hit.chunk_id,
-            parent_chunk_id=hit.parent_chunk_id,
-            logical_document_id=hit.logical_document_id,
-            revision_id=hit.revision_id,
-            page_start=hit.page_start,
-            page_end=hit.page_end,
-            heading_path=hit.heading_path,
-        )
-
-    @staticmethod
     def _insufficient(question: str) -> AnswerResult:
         return AnswerResult(
             question=question,
@@ -136,5 +122,6 @@ class GroundedQAService:
             status="insufficient_evidence",
             citations=(),
             model=None,
+            validation_errors=("no_retrieval_evidence",),
         )
 

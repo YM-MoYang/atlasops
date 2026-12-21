@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field
 from atlasops.access import UserContext
 from atlasops.api.auth import get_user_context
 from atlasops.api.dependencies import get_qa_service
-from atlasops.qa import AnswerCitation, GroundedQAService
+from atlasops.citations import ValidatedCitation
+from atlasops.qa import GroundedQAService
 
 router = APIRouter(prefix="/api/v1/qa", tags=["qa"])
 
@@ -29,6 +30,10 @@ class CitationResponse(BaseModel):
     page_start: int | None
     page_end: int | None
     heading_path: list[str]
+    quote: str
+    evidence_field: str
+    evidence_start: int
+    evidence_end: int
 
 
 class AnswerResponse(BaseModel):
@@ -37,9 +42,10 @@ class AnswerResponse(BaseModel):
     status: str
     citations: list[CitationResponse]
     model: str | None
+    validation_errors: list[str]
 
 
-def _citation_response(citation: AnswerCitation) -> CitationResponse:
+def _citation_response(citation: ValidatedCitation) -> CitationResponse:
     return CitationResponse(
         source_id=citation.source_id,
         chunk_id=citation.chunk_id,
@@ -49,6 +55,10 @@ def _citation_response(citation: AnswerCitation) -> CitationResponse:
         page_start=citation.page_start,
         page_end=citation.page_end,
         heading_path=list(citation.heading_path),
+        quote=citation.quote,
+        evidence_field=citation.evidence_field,
+        evidence_start=citation.evidence_start,
+        evidence_end=citation.evidence_end,
     )
 
 
@@ -75,5 +85,6 @@ def answer_question(
             for citation in result.citations
         ],
         model=result.model,
+        validation_errors=list(result.validation_errors),
     )
 

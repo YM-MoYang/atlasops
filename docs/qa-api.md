@@ -31,10 +31,15 @@ POST /api/v1/qa/answer
       "revision_id": "rev",
       "page_start": 2,
       "page_end": 3,
-      "heading_path": ["Runbook", "Rollback"]
+      "heading_path": ["Runbook", "Rollback"],
+      "quote": "Rollback the previous payment release.",
+      "evidence_field": "parent",
+      "evidence_start": 17,
+      "evidence_end": 55
     }
   ],
-  "model": "extractive-fallback"
+  "model": "extractive-fallback",
+  "validation_errors": []
 }
 ```
 
@@ -100,7 +105,12 @@ ATLASOPS_LLM_TIMEOUT_SECONDS=60
 ```json
 {
   "answer": "...",
-  "citations": ["S1"]
+  "citations": [
+    {
+      "source_id": "S1",
+      "quote": "exact evidence quote"
+    }
+  ]
 }
 ```
 
@@ -116,8 +126,8 @@ ATLASOPS_LLM_TIMEOUT_SECONDS=60
 
 以下情况返回 `status=insufficient_evidence`：
 
-1. Dense 检索没有命中。
-2. 模型返回的所有 source_id 都不在本轮证据中。
+1. Dense 检索没有命中，返回 `insufficient_evidence`。
+2. 任意 source、quote、span 或答案支持度校验失败，返回 `citation_validation_failed`。
 3. 生成响应不符合结构化协议或请求失败。
 
 当前 API 不会把模型生成的未引用答案暴露给调用方。
@@ -125,7 +135,7 @@ ATLASOPS_LLM_TIMEOUT_SECONDS=60
 ## 当前限制
 
 - Extractive fallback 不做自然语言综合。
-- Day 8 只验证 source_id 存在；Day 9 将增加版本、页码、原文 span 和引用支持度校验。
+- Day 9 已完成版本、页码、chunk、parent、精确 quote span 和词法支持度校验，见 `citation-validation.md`。
 - OpenAI-compatible 适配器的生产网络调用使用 mock 测试，尚未连接真实模型服务。
 - 暂无多轮对话、查询改写和流式输出。
 
