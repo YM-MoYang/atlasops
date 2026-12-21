@@ -47,7 +47,7 @@ class DenseRetrievalService:
         index: QdrantDenseIndex,
         embedder: EmbeddingProvider,
         *,
-        min_score: float = 0.15,
+        min_score: float = 0.25,
         max_top_k: int = 20,
     ) -> None:
         if not -1.0 <= min_score <= 1.0:

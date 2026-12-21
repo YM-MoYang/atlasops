@@ -18,6 +18,7 @@ class AnswerResult:
     citations: tuple[ValidatedCitation, ...]
     model: str | None
     validation_errors: tuple[str, ...] = ()
+    retrieved_revision_ids: tuple[str, ...] = ()
 
 
 class GroundedQAService:
@@ -52,8 +53,16 @@ class GroundedQAService:
             normalized_question,
             top_k=top_k,
         )
+        retrieved_revision_ids = tuple(
+            dict.fromkeys(
+                hit.revision_id for hit in retrieval_result.hits
+            )
+        )
         if not retrieval_result.hits:
-            return self._insufficient(normalized_question)
+            return self._insufficient(
+                normalized_question,
+                retrieved_revision_ids,
+            )
 
         hit_by_source = {
             f"S{index}": hit
@@ -81,6 +90,7 @@ class GroundedQAService:
                 citations=(),
                 model=None,
                 validation_errors=validation.errors,
+                retrieved_revision_ids=retrieved_revision_ids,
             )
         return AnswerResult(
             question=normalized_question,
@@ -88,6 +98,7 @@ class GroundedQAService:
             status="answered",
             citations=validation.citations,
             model=generated.model,
+            retrieved_revision_ids=retrieved_revision_ids,
         )
 
     def _build_evidence(
@@ -115,7 +126,10 @@ class GroundedQAService:
         return tuple(passages)
 
     @staticmethod
-    def _insufficient(question: str) -> AnswerResult:
+    def _insufficient(
+        question: str,
+        retrieved_revision_ids: tuple[str, ...] = (),
+    ) -> AnswerResult:
         return AnswerResult(
             question=question,
             answer="The available evidence is insufficient to answer this question.",
@@ -123,5 +137,6 @@ class GroundedQAService:
             citations=(),
             model=None,
             validation_errors=("no_retrieval_evidence",),
+            retrieved_revision_ids=retrieved_revision_ids,
         )
 

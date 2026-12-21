@@ -148,7 +148,7 @@ def retrieval_environment() -> Generator[
         session,
         qdrant_index,
         embedder,
-        min_score=0.15,
+        min_score=0.25,
     )
     yield session, index_service, retrieval_service
     session.close()

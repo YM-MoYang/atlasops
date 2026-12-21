@@ -99,7 +99,7 @@ def get_retrieval_service(
         session,
         index,
         embedder,
-        min_score=float(os.getenv("ATLASOPS_MIN_RETRIEVAL_SCORE", "0.15")),
+        min_score=float(os.getenv("ATLASOPS_MIN_RETRIEVAL_SCORE", "0.25")),
     )
 
 
