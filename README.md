@@ -13,6 +13,7 @@ AtlasOps 是一个面向研发运维团队的多租户企业 RAG 知识库。项
 - 安全检索：[安全 Dense 检索](docs/retrieval-api.md)
 - 稀疏检索：[BM25 Sparse 检索](docs/sparse-retrieval.md)
 - 混合检索：[Dense/Sparse Hybrid RRF](docs/hybrid-rrf.md)
+- 重排阈值：[Cross-Encoder 重排与阈值对照](docs/reranking.md)
 - 有证据问答：[有证据约束的问答 API](docs/qa-api.md)
 - 引用校验：[引用契约与校验](docs/citation-validation.md)
 - 评测基线：[端到端评测基线](docs/evaluation-baseline.md)

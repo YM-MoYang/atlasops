@@ -144,6 +144,6 @@ Sparse 与 Dense 一样拒绝：
 
 - 当前 BM25 索引保存在进程内存中，是 Day 11 的可测试基线。
 - 进程重启后需要从数据库重建，尚未接入持久化倒排索引或 Qdrant sparse vectors。
-- 尚未实现 Dense/Sparse RRF 融合。
-- 尚未包含 reranker。
+- Dense/Sparse RRF 已在 Day 12 实现，见 `hybrid-rrf.md`。
+- Cross-Encoder 适配器与重排见 `reranking.md`。
 

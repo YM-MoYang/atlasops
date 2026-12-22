@@ -65,6 +65,7 @@ class EvaluationMetrics:
 @dataclass(frozen=True)
 class EvaluationReport:
     top_k: int
+    retriever_mode: str
     generator: str
     metrics: EvaluationMetrics
     results: tuple[QuestionEvaluation, ...]
@@ -171,6 +172,7 @@ def _aggregate(
     results: list[QuestionEvaluation],
     *,
     top_k: int,
+    retriever_mode: str,
     generator_name: str,
 ) -> EvaluationReport:
     answerable = [result for result in results if result.answerable]
@@ -258,6 +260,7 @@ def _aggregate(
     )
     return EvaluationReport(
         top_k=top_k,
+        retriever_mode=retriever_mode,
         generator=generator_name,
         metrics=metrics,
         results=tuple(results),
@@ -272,6 +275,9 @@ def run_seed_evaluation(
     embedding_dimension: int = 128,
     collection_name: str = "atlasops_eval",
     min_score: float = 0.25,
+    sparse_min_score: float = 3.0,
+    rerank_min_score: float = 0.05,
+    retriever_mode: str = "dense",
 ) -> EvaluationReport:
     seed = load_seed_pack(seed_root)
     embedder = FeatureHashEmbedder(dimension=embedding_dimension)
@@ -280,9 +286,18 @@ def run_seed_evaluation(
         embedder=embedder,
         collection_name=collection_name,
         min_score=min_score,
+        sparse_min_score=sparse_min_score,
+        rerank_min_score=rerank_min_score,
     )
+    if retriever_mode not in environment.retrievers:
+        environment.session.close()
+        environment.client.close()
+        raise ValueError(f"unsupported retriever mode: {retriever_mode}")
     selected_generator = generator or ExtractiveGenerationProvider()
-    qa = GroundedQAService(environment.retrieval, selected_generator)
+    qa = GroundedQAService(
+        environment.retrievers[retriever_mode],
+        selected_generator,
+    )
     try:
         results = [
             _evaluate_question(
@@ -302,6 +317,7 @@ def run_seed_evaluation(
     return _aggregate(
         results,
         top_k=top_k,
+        retriever_mode=retriever_mode,
         generator_name=generator_name,
     )
 
@@ -312,6 +328,13 @@ def main() -> None:
     )
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--min-score", type=float, default=0.25)
+    parser.add_argument("--sparse-min-score", type=float, default=3.0)
+    parser.add_argument("--rerank-min-score", type=float, default=0.05)
+    parser.add_argument(
+        "--retriever",
+        choices=("dense", "sparse", "hybrid", "hybrid_rerank"),
+        default="dense",
+    )
     parser.add_argument(
         "--generator",
         choices=("extractive", "environment"),
@@ -327,6 +350,9 @@ def main() -> None:
         top_k=arguments.top_k,
         generator=generator,
         min_score=arguments.min_score,
+        sparse_min_score=arguments.sparse_min_score,
+        rerank_min_score=arguments.rerank_min_score,
+        retriever_mode=arguments.retriever,
     )
     print(
         json.dumps(

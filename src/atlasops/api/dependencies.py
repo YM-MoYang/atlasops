@@ -21,6 +21,12 @@ from atlasops.generation import (
 from atlasops.hybrid import HybridRetrievalConfig, HybridRetrievalService
 from atlasops.ingestion import JobDispatcher, run_ingestion_job
 from atlasops.qa import GroundedQAService
+from atlasops.reranking import (
+    RerankerProvider,
+    RerankRetrievalConfig,
+    RerankRetrievalService,
+    reranker_from_environment,
+)
 from atlasops.retrieval import DenseRetrievalService
 from atlasops.sparse import SparseRetrievalService
 from atlasops.storage import LocalObjectStore
@@ -131,7 +137,12 @@ def get_qa_service(
 def get_sparse_retrieval_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> SparseRetrievalService:
-    return SparseRetrievalService.from_session(session)
+    return SparseRetrievalService.from_session(
+        session,
+        minimum_score=float(
+            os.getenv("ATLASOPS_SPARSE_MIN_SCORE", "3.0")
+        ),
+    )
 
 
 def get_hybrid_retrieval_service(
@@ -162,5 +173,33 @@ def get_hybrid_retrieval_service(
         dense,
         sparse,
         config=config,
+    )
+
+
+def get_reranker_provider() -> RerankerProvider:
+    return reranker_from_environment()
+
+
+def get_hybrid_rerank_service(
+    hybrid: Annotated[
+        HybridRetrievalService,
+        Depends(get_hybrid_retrieval_service),
+    ],
+    reranker: Annotated[RerankerProvider, Depends(get_reranker_provider)],
+) -> RerankRetrievalService:
+    return RerankRetrievalService(
+        hybrid,
+        reranker,
+        config=RerankRetrievalConfig(
+            candidate_limit=int(
+                os.getenv("ATLASOPS_RERANK_CANDIDATE_LIMIT", "20")
+            ),
+            minimum_score=float(
+                os.getenv("ATLASOPS_RERANK_MIN_SCORE", "0.05")
+            ),
+            max_per_logical_document=int(
+                os.getenv("ATLASOPS_RERANK_MAX_PER_DOCUMENT", "2")
+            ),
+        ),
     )
 

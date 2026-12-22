@@ -40,6 +40,8 @@ class RetrievalCandidate:
     heading_path: tuple[str, ...]
     retriever: str = "dense"
     component_scores: tuple[RetrieverContribution, ...] = ()
+    original_score: float | None = None
+    rerank_score: float | None = None
 
 
 RetrievedChunk = RetrievalCandidate

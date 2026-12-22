@@ -119,6 +119,7 @@ class BM25SparseIndex:
         query: str,
         *,
         top_k: int,
+        minimum_score: float = 0.0,
     ) -> list[RetrievalCandidate]:
         if top_k <= 0 or not scope.allowed_groups:
             return []
@@ -169,7 +170,7 @@ class BM25SparseIndex:
                     * (self.k1 + 1.0)
                     / (term_frequency + normalization)
                 )
-            if score <= 0.0:
+            if score <= 0.0 or score < minimum_score:
                 continue
             scored.append(
                 RetrievalCandidate(
@@ -304,19 +305,33 @@ class SparseRetrievalService:
         index: BM25SparseIndex,
         *,
         max_top_k: int = 20,
+        minimum_score: float = 0.0,
     ) -> None:
         if max_top_k <= 0:
             raise ValueError("max_top_k must be positive")
+        if minimum_score < 0:
+            raise ValueError("minimum_score must be non-negative")
         self.index = index
         self.max_top_k = max_top_k
+        self.minimum_score = minimum_score
 
     @classmethod
-    def from_session(cls, session: Session, *, max_top_k: int = 20) -> SparseRetrievalService:
+    def from_session(
+        cls,
+        session: Session,
+        *,
+        max_top_k: int = 20,
+        minimum_score: float = 0.0,
+    ) -> SparseRetrievalService:
         index = BM25SparseIndex()
         service = SparseIndexService(session, index)
         for tenant_id in session.scalars(select(Tenant.tenant_id)).all():
             service.index_current_revisions(tenant_id)
-        return cls(index, max_top_k=max_top_k)
+        return cls(
+            index,
+            max_top_k=max_top_k,
+            minimum_score=minimum_score,
+        )
 
     def search(
         self,
@@ -332,7 +347,12 @@ class SparseRetrievalService:
         if not 1 <= top_k <= self.max_top_k:
             raise ValueError(f"top_k must be between 1 and {self.max_top_k}")
         scope = build_retrieval_scope(context, at=at or datetime.now(UTC))
-        hits = self.index.search(scope, normalized_query, top_k=top_k)
+        hits = self.index.search(
+            scope,
+            normalized_query,
+            top_k=top_k,
+            minimum_score=self.minimum_score,
+        )
         return RetrievalResult(
             query=normalized_query,
             hits=tuple(hits),

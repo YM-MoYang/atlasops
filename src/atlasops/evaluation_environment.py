@@ -24,16 +24,23 @@ from atlasops.db.models import (
 )
 from atlasops.dense_index import DenseIndexService, QdrantDenseIndex
 from atlasops.embedding import FeatureHashEmbedder
+from atlasops.hybrid import HybridRetrievalService
 from atlasops.parsing import parse_document
+from atlasops.reranking import (
+    LexicalCrossEncoderReranker,
+    RerankRetrievalConfig,
+    RerankRetrievalService,
+)
 from atlasops.retrieval import DenseRetrievalService
 from atlasops.seed import SeedPack
+from atlasops.sparse import BM25SparseIndex, SparseIndexService, SparseRetrievalService
 
 
 @dataclass(frozen=True)
 class EvaluationEnvironment:
     session: Session
     client: QdrantClient
-    retrieval: DenseRetrievalService
+    retrievers: dict[str, object]
 
 
 def prepare_evaluation_environment(
@@ -42,6 +49,8 @@ def prepare_evaluation_environment(
     embedder: FeatureHashEmbedder,
     collection_name: str,
     min_score: float,
+    sparse_min_score: float,
+    rerank_min_score: float,
 ) -> EvaluationEnvironment:
     engine = create_engine(
         "sqlite+pysqlite://",
@@ -168,16 +177,43 @@ def prepare_evaluation_environment(
         index_service = DenseIndexService(session, index, embedder)
         for tenant in seed.tenants:
             index_service.index_current_revisions(tenant.tenant_id)
-        retrieval = DenseRetrievalService(
+        dense_retrieval = DenseRetrievalService(
             session,
             index,
             embedder,
             min_score=min_score,
         )
+        sparse_index = BM25SparseIndex()
+        sparse_index_service = SparseIndexService(session, sparse_index)
+        for tenant in seed.tenants:
+            sparse_index_service.index_current_revisions(tenant.tenant_id)
+        sparse_retrieval = SparseRetrievalService(
+            sparse_index,
+            minimum_score=sparse_min_score,
+        )
+        hybrid_retrieval = HybridRetrievalService(
+            session,
+            dense_retrieval,
+            sparse_retrieval,
+        )
+        reranked_retrieval = RerankRetrievalService(
+            hybrid_retrieval,
+            LexicalCrossEncoderReranker(),
+            config=RerankRetrievalConfig(
+                candidate_limit=20,
+                minimum_score=rerank_min_score,
+                max_per_logical_document=2,
+            ),
+        )
         return EvaluationEnvironment(
             session=session,
             client=client,
-            retrieval=retrieval,
+            retrievers={
+                "dense": dense_retrieval,
+                "sparse": sparse_retrieval,
+                "hybrid": hybrid_retrieval,
+                "hybrid_rerank": reranked_retrieval,
+            },
         )
     except Exception:
         session.close()

@@ -10,11 +10,13 @@ from pydantic import BaseModel, Field
 from atlasops.access import UserContext
 from atlasops.api.auth import get_user_context
 from atlasops.api.dependencies import (
+    get_hybrid_rerank_service,
     get_hybrid_retrieval_service,
     get_retrieval_service,
     get_sparse_retrieval_service,
 )
 from atlasops.hybrid import HybridRetrievalService
+from atlasops.reranking import RerankRetrievalService
 from atlasops.retrieval import (
     DenseRetrievalService,
     RetrievalCandidate,
@@ -43,6 +45,8 @@ class RetrievedChunkResponse(BaseModel):
     heading_path: list[str]
     retriever: str
     component_scores: list[RetrieverContributionResponse]
+    original_score: float | None
+    rerank_score: float | None
 
 
 class RetrieverContributionResponse(BaseModel):
@@ -71,9 +75,10 @@ def _response(chunk: RetrievalCandidate) -> RetrievedChunkResponse:
         heading_path=list(chunk.heading_path),
         retriever=chunk.retriever,
         component_scores=[
-            _contribution_response(contribution)
-            for contribution in chunk.component_scores
+            _contribution_response(contribution) for contribution in chunk.component_scores
         ],
+        original_score=chunk.original_score,
+        rerank_score=chunk.rerank_score,
     )
 
 
@@ -155,3 +160,26 @@ def hybrid_search(
         hits=[_response(chunk) for chunk in result.hits],
     )
 
+
+@router.post("/hybrid-rerank/search", response_model=SearchResponse)
+def hybrid_rerank_search(
+    request: SearchRequest,
+    context: Annotated[UserContext, Depends(get_user_context)],
+    service: Annotated[
+        RerankRetrievalService,
+        Depends(get_hybrid_rerank_service),
+    ],
+) -> SearchResponse:
+    try:
+        result = service.search(
+            context,
+            request.query,
+            top_k=request.top_k,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return SearchResponse(
+        query=result.query,
+        status=result.status,
+        hits=[_response(chunk) for chunk in result.hits],
+    )
