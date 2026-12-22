@@ -19,6 +19,10 @@ _VERSUS_PATTERN = re.compile(
     r"^(.+?)\s+(?:versus|vs\.?)\s+(.+?)$",
     re.IGNORECASE,
 )
+_COMPARE_WITH_PATTERN = re.compile(
+    r"^(.+?)\s+(?:compare\s+with|compared\s+with|relative\s+to)\s+(.+?)$",
+    re.IGNORECASE,
+)
 _CONJUNCTION_PATTERN = re.compile(r"\s+(?:and|;)\s+", re.IGNORECASE)
 _CONTEXT_PATTERN = re.compile(
     r"\b(?:during|after|before|apply\s+to|applies\s+to)\s+([^,?]+)",
@@ -147,6 +151,15 @@ def _decomposition_candidates(
         return _focused_routes(
             versus_match.group(1),
             versus_match.group(2),
+            prefix="comparison",
+            shared_context=shared_context,
+        )
+
+    compare_with = _COMPARE_WITH_PATTERN.match(query)
+    if compare_with is not None:
+        return _focused_routes(
+            compare_with.group(1),
+            compare_with.group(2),
             prefix="comparison",
             shared_context=shared_context,
         )

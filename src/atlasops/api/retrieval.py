@@ -10,15 +10,21 @@ from pydantic import BaseModel, Field
 from atlasops.access import UserContext
 from atlasops.api.auth import get_user_context
 from atlasops.api.dependencies import (
+    get_conversational_retrieval_service,
     get_hybrid_rerank_service,
     get_hybrid_retrieval_service,
     get_multihop_retrieval_service,
     get_retrieval_service,
     get_sparse_retrieval_service,
 )
+from atlasops.conversation import (
+    ConversationalRetrievalResult,
+    ConversationalRetrievalService,
+)
 from atlasops.hybrid import HybridRetrievalService
 from atlasops.multihop import (
     EvidenceGroup,
+    FusedEvidence,
     MultiHopRetrievalResult,
     MultiHopRetrievalService,
     QueryRoute,
@@ -80,9 +86,30 @@ class EvidenceGroupResponse(BaseModel):
     hits: list[RetrievedChunkResponse]
 
 
+class FusedEvidenceResponse(BaseModel):
+    logical_document_id: str
+    revision_id: str
+    chunk_id: str
+    supporting_routes: list[str]
+    score: float
+
+
 class MultiHopSearchResponse(SearchResponse):
     routes: list[QueryRouteResponse]
     evidence_groups: list[EvidenceGroupResponse]
+    fused_evidence: list[FusedEvidenceResponse]
+    rejected_stale_revision_ids: list[str]
+
+
+class ConversationSearchRequest(SearchRequest):
+    history: list[str] = Field(default_factory=list, max_length=10)
+
+
+class ConversationalSearchResponse(MultiHopSearchResponse):
+    original_query: str
+    resolved_query: str
+    resolution: str
+    history_used: list[str]
 
 
 def _response(chunk: RetrievalCandidate) -> RetrievedChunkResponse:
@@ -129,6 +156,16 @@ def _evidence_group_response(group: EvidenceGroup) -> EvidenceGroupResponse:
         route=_route_response(group.route),
         status=group.status,
         hits=[_response(hit) for hit in group.hits],
+    )
+
+
+def _fused_evidence_response(evidence: FusedEvidence) -> FusedEvidenceResponse:
+    return FusedEvidenceResponse(
+        logical_document_id=evidence.logical_document_id,
+        revision_id=evidence.revision_id,
+        chunk_id=evidence.chunk_id,
+        supporting_routes=list(evidence.supporting_routes),
+        score=evidence.score,
     )
 
 
@@ -251,4 +288,56 @@ def multihop_search(
             _evidence_group_response(group)
             for group in result.evidence_groups
         ],
+        fused_evidence=[
+            _fused_evidence_response(evidence)
+            for evidence in result.fused_evidence
+        ],
+        rejected_stale_revision_ids=list(
+            result.rejected_stale_revision_ids
+        ),
+    )
+
+
+@router.post(
+    "/conversation/search",
+    response_model=ConversationalSearchResponse,
+)
+def conversation_search(
+    request: ConversationSearchRequest,
+    context: Annotated[UserContext, Depends(get_user_context)],
+    service: Annotated[
+        ConversationalRetrievalService,
+        Depends(get_conversational_retrieval_service),
+    ],
+) -> ConversationalSearchResponse:
+    try:
+        result: ConversationalRetrievalResult = service.search_with_trace(
+            context,
+            request.query,
+            history=request.history,
+            top_k=request.top_k,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    retrieval = result.retrieval
+    return ConversationalSearchResponse(
+        query=result.original_query,
+        original_query=result.original_query,
+        resolved_query=result.resolved_query,
+        resolution=result.resolution,
+        history_used=list(result.history_used),
+        status=retrieval.status,
+        hits=[_response(chunk) for chunk in retrieval.hits],
+        routes=[_route_response(route) for route in retrieval.routes],
+        evidence_groups=[
+            _evidence_group_response(group)
+            for group in retrieval.evidence_groups
+        ],
+        fused_evidence=[
+            _fused_evidence_response(evidence)
+            for evidence in retrieval.fused_evidence
+        ],
+        rejected_stale_revision_ids=list(
+            retrieval.rejected_stale_revision_ids
+        ),
     )

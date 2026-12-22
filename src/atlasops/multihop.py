@@ -7,7 +7,11 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Protocol
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 from atlasops.access import UserContext
+from atlasops.db.models import DocumentRevision
 from atlasops.query_planning import QueryRoute, RuleBasedQueryPlanner
 from atlasops.retrieval import (
     RetrievalCandidate,
@@ -53,11 +57,22 @@ class EvidenceGroup:
 
 
 @dataclass(frozen=True)
+class FusedEvidence:
+    logical_document_id: str
+    revision_id: str
+    chunk_id: str
+    supporting_routes: tuple[str, ...]
+    score: float
+
+
+@dataclass(frozen=True)
 class MultiHopRetrievalResult:
     query: str
     routes: tuple[QueryRoute, ...]
     evidence_groups: tuple[EvidenceGroup, ...]
     hits: tuple[RetrievalCandidate, ...]
+    fused_evidence: tuple[FusedEvidence, ...]
+    rejected_stale_revision_ids: tuple[str, ...]
     status: str
 
 
@@ -68,11 +83,13 @@ class MultiHopRetrievalService:
         *,
         planner: RuleBasedQueryPlanner | None = None,
         config: MultiHopRetrievalConfig | None = None,
+        session: Session | None = None,
         max_top_k: int = 20,
     ) -> None:
         if max_top_k <= 0:
             raise ValueError("max_top_k must be positive")
         self.base_retrieval = base_retrieval
+        self.session = session
         self.config = config or MultiHopRetrievalConfig()
         self.planner = planner or RuleBasedQueryPlanner(
             max_routes=self.config.max_routes
@@ -117,27 +134,57 @@ class MultiHopRetrievalService:
             raise ValueError("retrieval time must include a timezone")
 
         plan = self.planner.plan(normalized_query)
+        route_results = [
+            (
+                route,
+                self.base_retrieval.search(
+                    context,
+                    route.query,
+                    top_k=self.config.route_candidate_limit,
+                    at=now,
+                ),
+            )
+            for route in plan.routes
+        ]
+        all_candidates = [
+            candidate
+            for _, route_result in route_results
+            for candidate in route_result.hits
+        ]
+        current_revision_ids = self._current_revision_ids(
+            context,
+            {candidate.revision_id for candidate in all_candidates},
+        )
+        rejected_stale = sorted(
+            {
+                candidate.revision_id
+                for candidate in all_candidates
+                if candidate.revision_id not in current_revision_ids
+            }
+        )
         groups: list[EvidenceGroup] = []
         fused: dict[
             str,
             tuple[RetrievalCandidate, float, list[RetrieverContribution]],
         ] = {}
-        for route_index, route in enumerate(plan.routes, start=1):
-            route_result = self.base_retrieval.search(
-                context,
-                route.query,
-                top_k=self.config.route_candidate_limit,
-                at=now,
+        for route_index, (route, route_result) in enumerate(
+            route_results,
+            start=1,
+        ):
+            route_hits = tuple(
+                candidate
+                for candidate in route_result.hits
+                if candidate.revision_id in current_revision_ids
             )
             groups.append(
                 EvidenceGroup(
                     route=route,
-                    hits=route_result.hits,
-                    status=route_result.status,
+                    hits=route_hits,
+                    status="ok" if route_hits else "no_evidence",
                 )
             )
             label = f"route_{route_index}:{route.kind}"
-            for rank, candidate in enumerate(route_result.hits, start=1):
+            for rank, candidate in enumerate(route_hits, start=1):
                 contribution_score = route.weight / (
                     self.config.rrf_k + rank
                 )
@@ -197,10 +244,42 @@ class MultiHopRetrievalService:
             if len(hits) >= top_k:
                 break
 
+        fused_evidence = tuple(
+            FusedEvidence(
+                logical_document_id=hit.logical_document_id,
+                revision_id=hit.revision_id,
+                chunk_id=hit.chunk_id,
+                supporting_routes=tuple(
+                    contribution.retriever
+                    for contribution in hit.component_scores
+                ),
+                score=hit.score,
+            )
+            for hit in hits
+        )
         return MultiHopRetrievalResult(
             query=normalized_query,
             routes=plan.routes,
             evidence_groups=tuple(groups),
             hits=tuple(hits),
+            fused_evidence=fused_evidence,
+            rejected_stale_revision_ids=tuple(rejected_stale),
             status="ok" if hits else "no_evidence",
+        )
+
+    def _current_revision_ids(
+        self,
+        context: UserContext,
+        revision_ids: set[str],
+    ) -> set[str]:
+        if self.session is None or not revision_ids:
+            return revision_ids
+        return set(
+            self.session.scalars(
+                select(DocumentRevision.revision_id).where(
+                    DocumentRevision.tenant_id == context.tenant_id,
+                    DocumentRevision.is_current.is_(True),
+                    DocumentRevision.revision_id.in_(revision_ids),
+                )
+            ).all()
         )

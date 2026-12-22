@@ -220,11 +220,70 @@ def test_multihop_search_api_exposes_routes_and_evidence_groups() -> None:
     assert payload["status"] == "ok"
     assert len(payload["routes"]) == 3
     assert len(payload["evidence_groups"]) == 3
+    assert len(payload["fused_evidence"]) == 2
+    assert payload["rejected_stale_revision_ids"] == []
     assert all(hit["retriever"] == "multihop" for hit in payload["hits"])
     assert all(
         group["route"]["kind"].startswith(("original", "aspect"))
         for group in payload["evidence_groups"]
     )
+
+
+def test_conflict_fusion_rejects_non_current_revision() -> None:
+    stale = candidate(
+        "stale-child",
+        "rev-stale",
+        "doc-token",
+        "Old policy rotates tokens every 90 days.",
+        0.99,
+    )
+    current = candidate(
+        "current-child",
+        "rev-current",
+        "doc-token",
+        "Current policy rotates tokens every 30 days.",
+        0.80,
+    )
+
+    class ConflictRetriever:
+        def search(
+            self,
+            _context: UserContext,
+            query: str,
+            *,
+            top_k: int,
+            at: datetime,
+        ) -> RetrievalResult:
+            return RetrievalResult(
+                query=query,
+                hits=(stale, current)[:top_k],
+                status="ok",
+            )
+
+    class ScalarRows:
+        def all(self) -> list[str]:
+            return ["rev-current"]
+
+    class CurrentRevisionSession:
+        def scalars(self, _statement: object) -> ScalarRows:
+            return ScalarRows()
+
+    service = MultiHopRetrievalService(
+        ConflictRetriever(),
+        session=CurrentRevisionSession(),
+    )
+
+    result = service.search_with_trace(
+        context(),
+        "What token policy is current?",
+        top_k=3,
+        at=NOW,
+    )
+
+    assert [hit.revision_id for hit in result.hits] == ["rev-current"]
+    assert result.rejected_stale_revision_ids == ("rev-stale",)
+    assert result.fused_evidence[0].revision_id == "rev-current"
+    assert result.fused_evidence[0].supporting_routes
 
 
 def test_comparison_question_retrieves_multiple_documents_from_seed() -> None:

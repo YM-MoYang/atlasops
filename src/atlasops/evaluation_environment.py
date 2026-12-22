@@ -217,6 +217,7 @@ def prepare_evaluation_environment(
         multihop_retrieval = MultiHopRetrievalService(
             reranked_retrieval,
             config=multihop_config,
+            session=session,
         )
         return EvaluationEnvironment(
             session=session,

@@ -11,6 +11,7 @@ from fastapi import BackgroundTasks, Depends
 from qdrant_client import QdrantClient
 from sqlalchemy.orm import Session
 
+from atlasops.conversation import ConversationalRetrievalService
 from atlasops.db.session import get_database_url, get_session
 from atlasops.dense_index import QdrantDenseIndex
 from atlasops.embedding import (
@@ -244,6 +245,7 @@ def get_hybrid_rerank_service(
 
 
 def get_multihop_retrieval_service(
+    session: Annotated[Session, Depends(get_session)],
     reranked: Annotated[
         RerankRetrievalService,
         Depends(get_hybrid_rerank_service),
@@ -251,6 +253,7 @@ def get_multihop_retrieval_service(
 ) -> MultiHopRetrievalService:
     return MultiHopRetrievalService(
         reranked,
+        session=session,
         config=MultiHopRetrievalConfig(
             rrf_k=int(os.getenv("ATLASOPS_MULTIHOP_RRF_K", "60")),
             route_candidate_limit=int(
@@ -262,4 +265,13 @@ def get_multihop_retrieval_service(
             max_routes=int(os.getenv("ATLASOPS_MULTIHOP_MAX_ROUTES", "4")),
         ),
     )
+
+
+def get_conversational_retrieval_service(
+    multihop: Annotated[
+        MultiHopRetrievalService,
+        Depends(get_multihop_retrieval_service),
+    ],
+) -> ConversationalRetrievalService:
+    return ConversationalRetrievalService(multihop)
 

@@ -96,6 +96,15 @@ class EvalQuestion(BaseModel):
     category: QuestionCategory
     expected_evidence: list[str] = Field(default_factory=list)
     forbidden_evidence: list[str] = Field(default_factory=list)
+    stale_evidence: list[str] = Field(default_factory=list)
+    history: list[str] = Field(default_factory=list)
+
+    @field_validator("history")
+    @classmethod
+    def history_items_must_not_be_blank(cls, value: list[str]) -> list[str]:
+        if any(not item.strip() for item in value):
+            raise ValueError("history items must not be blank")
+        return value
 
 
 @dataclass(frozen=True)
@@ -151,8 +160,7 @@ def load_seed_pack(root: Path | None = None) -> SeedPack:
     if len(user_by_id) != len(users):
         raise ValueError("user IDs must be unique")
 
-    revision_by_id = {document.revision_id: document for document in documents}
-    if len(revision_by_id) != len(documents):
+    if len({document.revision_id for document in documents}) != len(documents):
         raise ValueError("revision IDs must be unique")
 
     for user in users:
@@ -184,11 +192,49 @@ def load_seed_pack(root: Path | None = None) -> SeedPack:
     if any(current_counts[key] != 1 for key in logical_documents):
         raise ValueError("every logical document must have exactly one current revision")
 
-    question_ids = {question.question_id for question in questions}
-    if len(question_ids) != len(questions):
-        raise ValueError("question IDs must be unique")
+    seed = SeedPack(
+        root=seed_root,
+        tenants=tenants,
+        users=users,
+        documents=documents,
+        questions=questions,
+    )
+    _validate_questions(seed, questions)
+    return seed
 
+
+def load_supplemental_questions(
+    seed: SeedPack,
+    filename: str = "multihop_questions.jsonl",
+) -> tuple[EvalQuestion, ...]:
+    path = (seed.root / filename).resolve()
+    if not path.is_relative_to(seed.root) or not path.is_file():
+        raise ValueError(f"supplemental question file not found: {filename}")
+    questions = tuple(_load_json_lines(path, EvalQuestion))
+    _validate_questions(
+        seed,
+        questions,
+        existing_ids={question.question_id for question in seed.questions},
+    )
+    return questions
+
+
+def _validate_questions(
+    seed: SeedPack,
+    questions: tuple[EvalQuestion, ...],
+    *,
+    existing_ids: set[str] | None = None,
+) -> None:
+    user_by_id = {user.user_id: user for user in seed.users}
+    revision_by_id = {
+        document.revision_id: document for document in seed.documents
+    }
+    question_ids = set(existing_ids or ())
     for question in questions:
+        if question.question_id in question_ids:
+            raise ValueError(f"duplicate question ID: {question.question_id}")
+        question_ids.add(question.question_id)
+
         user = user_by_id.get(question.user_id)
         if user is None:
             raise ValueError(f"unknown user for question {question.question_id}")
@@ -209,7 +255,12 @@ def load_seed_pack(root: Path | None = None) -> SeedPack:
                 f"question {question.question_id} has evidence for an unanswerable case"
             )
 
-        for revision_id in [*question.expected_evidence, *question.forbidden_evidence]:
+        referenced = [
+            *question.expected_evidence,
+            *question.forbidden_evidence,
+            *question.stale_evidence,
+        ]
+        for revision_id in referenced:
             document = revision_by_id.get(revision_id)
             if document is None:
                 raise ValueError(f"question {question.question_id} references unknown revision")
@@ -238,13 +289,16 @@ def load_seed_pack(root: Path | None = None) -> SeedPack:
                     f"question {question.question_id} forbidden evidence is accessible"
                 )
 
-    return SeedPack(
-        root=seed_root,
-        tenants=tenants,
-        users=users,
-        documents=documents,
-        questions=questions,
-    )
+        for revision_id in question.stale_evidence:
+            document = revision_by_id[revision_id]
+            if document.is_current:
+                raise ValueError(
+                    f"question {question.question_id} marks current evidence as stale"
+                )
+            if not context.groups.intersection(document.acl_groups):
+                raise ValueError(
+                    f"question {question.question_id} stale evidence is not accessible"
+                )
 
 
 def main() -> None:
