@@ -12,10 +12,17 @@ from atlasops.api.auth import get_user_context
 from atlasops.api.dependencies import (
     get_hybrid_rerank_service,
     get_hybrid_retrieval_service,
+    get_multihop_retrieval_service,
     get_retrieval_service,
     get_sparse_retrieval_service,
 )
 from atlasops.hybrid import HybridRetrievalService
+from atlasops.multihop import (
+    EvidenceGroup,
+    MultiHopRetrievalResult,
+    MultiHopRetrievalService,
+    QueryRoute,
+)
 from atlasops.reranking import RerankRetrievalService
 from atlasops.retrieval import (
     DenseRetrievalService,
@@ -61,6 +68,23 @@ class SearchResponse(BaseModel):
     hits: list[RetrievedChunkResponse]
 
 
+class QueryRouteResponse(BaseModel):
+    query: str
+    kind: str
+    weight: float
+
+
+class EvidenceGroupResponse(BaseModel):
+    route: QueryRouteResponse
+    status: str
+    hits: list[RetrievedChunkResponse]
+
+
+class MultiHopSearchResponse(SearchResponse):
+    routes: list[QueryRouteResponse]
+    evidence_groups: list[EvidenceGroupResponse]
+
+
 def _response(chunk: RetrievalCandidate) -> RetrievedChunkResponse:
     return RetrievedChunkResponse(
         chunk_id=chunk.chunk_id,
@@ -89,6 +113,22 @@ def _contribution_response(
         retriever=contribution.retriever,
         rank=contribution.rank,
         raw_score=contribution.raw_score,
+    )
+
+
+def _route_response(route: QueryRoute) -> QueryRouteResponse:
+    return QueryRouteResponse(
+        query=route.query,
+        kind=route.kind,
+        weight=route.weight,
+    )
+
+
+def _evidence_group_response(group: EvidenceGroup) -> EvidenceGroupResponse:
+    return EvidenceGroupResponse(
+        route=_route_response(group.route),
+        status=group.status,
+        hits=[_response(hit) for hit in group.hits],
     )
 
 
@@ -182,4 +222,33 @@ def hybrid_rerank_search(
         query=result.query,
         status=result.status,
         hits=[_response(chunk) for chunk in result.hits],
+    )
+
+
+@router.post("/multihop/search", response_model=MultiHopSearchResponse)
+def multihop_search(
+    request: SearchRequest,
+    context: Annotated[UserContext, Depends(get_user_context)],
+    service: Annotated[
+        MultiHopRetrievalService,
+        Depends(get_multihop_retrieval_service),
+    ],
+) -> MultiHopSearchResponse:
+    try:
+        result: MultiHopRetrievalResult = service.search_with_trace(
+            context,
+            request.query,
+            top_k=request.top_k,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return MultiHopSearchResponse(
+        query=result.query,
+        status=result.status,
+        hits=[_response(chunk) for chunk in result.hits],
+        routes=[_route_response(route) for route in result.routes],
+        evidence_groups=[
+            _evidence_group_response(group)
+            for group in result.evidence_groups
+        ],
     )

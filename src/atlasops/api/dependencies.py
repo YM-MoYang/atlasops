@@ -26,6 +26,10 @@ from atlasops.ingestion import JobDispatcher, run_ingestion_job
 from atlasops.model_profiles import (
     profile_for_embedding_mode,
 )
+from atlasops.multihop import (
+    MultiHopRetrievalConfig,
+    MultiHopRetrievalService,
+)
 from atlasops.qa import GroundedQAService
 from atlasops.reranking import (
     RerankerProvider,
@@ -235,6 +239,27 @@ def get_hybrid_rerank_service(
             max_per_logical_document=int(
                 os.getenv("ATLASOPS_RERANK_MAX_PER_DOCUMENT", "2")
             ),
+        ),
+    )
+
+
+def get_multihop_retrieval_service(
+    reranked: Annotated[
+        RerankRetrievalService,
+        Depends(get_hybrid_rerank_service),
+    ],
+) -> MultiHopRetrievalService:
+    return MultiHopRetrievalService(
+        reranked,
+        config=MultiHopRetrievalConfig(
+            rrf_k=int(os.getenv("ATLASOPS_MULTIHOP_RRF_K", "60")),
+            route_candidate_limit=int(
+                os.getenv("ATLASOPS_MULTIHOP_ROUTE_LIMIT", "5")
+            ),
+            max_per_logical_document=int(
+                os.getenv("ATLASOPS_MULTIHOP_MAX_PER_DOCUMENT", "1")
+            ),
+            max_routes=int(os.getenv("ATLASOPS_MULTIHOP_MAX_ROUTES", "4")),
         ),
     )
 

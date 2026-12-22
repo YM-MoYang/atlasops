@@ -21,6 +21,7 @@ from atlasops.generation import (
     GenerationProvider,
 )
 from atlasops.hybrid import HybridRetrievalConfig
+from atlasops.multihop import MultiHopRetrievalConfig
 from atlasops.qa import GroundedQAService
 from atlasops.reranking import RerankerProvider
 from atlasops.seed import EvalQuestion, SeedPack, load_seed_pack
@@ -297,6 +298,7 @@ def run_seed_evaluation(
     hybrid_rrf_k: int = 60,
     hybrid_dense_weight: float = 1.0,
     hybrid_sparse_weight: float = 1.0,
+    multihop_config: MultiHopRetrievalConfig | None = None,
 ) -> EvaluationReport:
     seed = load_seed_pack(seed_root)
     selected_questions = split_seed_questions(seed.questions, split=split)
@@ -321,6 +323,7 @@ def run_seed_evaluation(
             dense_weight=hybrid_dense_weight,
             sparse_weight=hybrid_sparse_weight,
         ),
+        multihop_config=multihop_config,
     )
     if retriever_mode not in environment.retrievers:
         environment.session.close()

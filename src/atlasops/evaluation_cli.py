@@ -18,6 +18,7 @@ from atlasops.generation import (
     generation_provider_from_environment,
 )
 from atlasops.model_profiles import profile_for_embedding_mode
+from atlasops.multihop import MultiHopRetrievalConfig
 from atlasops.reranking import (
     LexicalCrossEncoderReranker,
     RerankerProvider,
@@ -36,6 +37,10 @@ def main() -> None:
     parser.add_argument("--hybrid-rrf-k", type=int, default=None)
     parser.add_argument("--hybrid-dense-weight", type=float, default=None)
     parser.add_argument("--hybrid-sparse-weight", type=float, default=None)
+    parser.add_argument("--multihop-rrf-k", type=int, default=60)
+    parser.add_argument("--multihop-route-limit", type=int, default=5)
+    parser.add_argument("--multihop-max-per-document", type=int, default=1)
+    parser.add_argument("--multihop-max-routes", type=int, default=4)
     parser.add_argument(
         "--embedding-mode",
         choices=("feature_hash", "sentence_transformers"),
@@ -52,7 +57,7 @@ def main() -> None:
     parser.add_argument("--reranker-device", default=None)
     parser.add_argument(
         "--retriever",
-        choices=("dense", "sparse", "hybrid", "hybrid_rerank"),
+        choices=("dense", "sparse", "hybrid", "hybrid_rerank", "multihop"),
         default="dense",
     )
     parser.add_argument(
@@ -138,6 +143,12 @@ def main() -> None:
             arguments.hybrid_sparse_weight
             if arguments.hybrid_sparse_weight is not None
             else profile.sparse_weight
+        ),
+        multihop_config=MultiHopRetrievalConfig(
+            rrf_k=arguments.multihop_rrf_k,
+            route_candidate_limit=arguments.multihop_route_limit,
+            max_per_logical_document=arguments.multihop_max_per_document,
+            max_routes=arguments.multihop_max_routes,
         ),
     )
     print(

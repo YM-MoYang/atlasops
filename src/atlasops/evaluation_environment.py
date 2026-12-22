@@ -25,6 +25,10 @@ from atlasops.db.models import (
 from atlasops.dense_index import DenseIndexService, QdrantDenseIndex
 from atlasops.embedding import EmbeddingProvider
 from atlasops.hybrid import HybridRetrievalConfig, HybridRetrievalService
+from atlasops.multihop import (
+    MultiHopRetrievalConfig,
+    MultiHopRetrievalService,
+)
 from atlasops.parsing import parse_document
 from atlasops.reranking import (
     LexicalCrossEncoderReranker,
@@ -54,6 +58,7 @@ def prepare_evaluation_environment(
     rerank_min_score: float,
     reranker: RerankerProvider | None = None,
     hybrid_config: HybridRetrievalConfig | None = None,
+    multihop_config: MultiHopRetrievalConfig | None = None,
 ) -> EvaluationEnvironment:
     engine = create_engine(
         "sqlite+pysqlite://",
@@ -209,6 +214,10 @@ def prepare_evaluation_environment(
                 max_per_logical_document=2,
             ),
         )
+        multihop_retrieval = MultiHopRetrievalService(
+            reranked_retrieval,
+            config=multihop_config,
+        )
         return EvaluationEnvironment(
             session=session,
             client=client,
@@ -217,6 +226,7 @@ def prepare_evaluation_environment(
                 "sparse": sparse_retrieval,
                 "hybrid": hybrid_retrieval,
                 "hybrid_rerank": reranked_retrieval,
+                "multihop": multihop_retrieval,
             },
         )
     except Exception:

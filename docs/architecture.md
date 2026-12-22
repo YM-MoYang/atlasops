@@ -13,13 +13,13 @@ FastAPI API / SSE
   |
 Auth + Tenant + RBAC
   |
-Query Analysis
+Query Analysis / deterministic multi-hop routes
   |
 Hybrid Retrieval
   |
 Cross-Encoder Rerank
   |
-Evidence Selection
+Route deduplication + evidence groups
   |
 Grounded Generation
   |
