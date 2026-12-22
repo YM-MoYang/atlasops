@@ -218,7 +218,7 @@ def reranker_from_environment() -> RerankerProvider:
         return SentenceTransformersCrossEncoderReranker(
             model_name=os.getenv(
                 "ATLASOPS_RERANKER_MODEL",
-                "BAAI/bge-reranker-v2-m3",
+                "BAAI/bge-reranker-base",
             ),
             batch_size=int(os.getenv("ATLASOPS_RERANKER_BATCH_SIZE", "16")),
             max_length=int(os.getenv("ATLASOPS_RERANKER_MAX_LENGTH", "512")),

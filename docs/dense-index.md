@@ -39,7 +39,7 @@ class EmbeddingProvider(Protocol):
 
 生产部署应将该接口替换为 BGE、Qwen Embedding 或实际选定的云端适配器，而不修改索引服务。
 
-Day 14 已实现 `SentenceTransformerEmbeddingProvider` 并安装本地 `BAAI/bge-m3`；API 与评测器可以通过配置切换到真实 1024 维模型。
+Day 14 已实现 `SentenceTransformerEmbeddingProvider` 并安装本地 `BAAI/bge-m3`；API 与评测器可以通过配置切换到真实 1024 维模型。FeatureHash 与 `bge-m3` 的向量空间和维度均不兼容，切换模式后必须换用新 collection 并重新摄取全部文档，不能复用旧向量。真实模式的校准配置固定为 Dense `0.60`、Sparse `2.5`、RRF k=`60`、Dense/Sparse 权重 `0.5/1.0`。
 
 ## Qdrant collection
 

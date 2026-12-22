@@ -15,10 +15,12 @@ from atlasops.embedding import (
 from atlasops.evaluation_environment import (
     prepare_evaluation_environment,
 )
+from atlasops.evaluation_split import split_seed_questions
 from atlasops.generation import (
     ExtractiveGenerationProvider,
     GenerationProvider,
 )
+from atlasops.hybrid import HybridRetrievalConfig
 from atlasops.qa import GroundedQAService
 from atlasops.reranking import RerankerProvider
 from atlasops.seed import EvalQuestion, SeedPack, load_seed_pack
@@ -68,6 +70,7 @@ class EvaluationMetrics:
 class EvaluationReport:
     top_k: int
     retriever_mode: str
+    split: str
     embedding: str
     generator: str
     metrics: EvaluationMetrics
@@ -176,6 +179,7 @@ def _aggregate(
     *,
     top_k: int,
     retriever_mode: str,
+    split: str,
     embedding_name: str,
     generator_name: str,
 ) -> EvaluationReport:
@@ -265,6 +269,7 @@ def _aggregate(
     return EvaluationReport(
         top_k=top_k,
         retriever_mode=retriever_mode,
+        split=split,
         embedding=embedding_name,
         generator=generator_name,
         metrics=metrics,
@@ -288,8 +293,13 @@ def run_seed_evaluation(
     sparse_min_score: float = 3.0,
     rerank_min_score: float = 0.05,
     retriever_mode: str = "dense",
+    split: str = "all",
+    hybrid_rrf_k: int = 60,
+    hybrid_dense_weight: float = 1.0,
+    hybrid_sparse_weight: float = 1.0,
 ) -> EvaluationReport:
     seed = load_seed_pack(seed_root)
+    selected_questions = split_seed_questions(seed.questions, split=split)
     selected_embedder = embedder or (
         FeatureHashEmbedder(dimension=embedding_dimension)
         if embedding_mode == "feature_hash"
@@ -306,6 +316,11 @@ def run_seed_evaluation(
         sparse_min_score=sparse_min_score,
         rerank_min_score=rerank_min_score,
         reranker=reranker,
+        hybrid_config=HybridRetrievalConfig(
+            rrf_k=hybrid_rrf_k,
+            dense_weight=hybrid_dense_weight,
+            sparse_weight=hybrid_sparse_weight,
+        ),
     )
     if retriever_mode not in environment.retrievers:
         environment.session.close()
@@ -324,7 +339,7 @@ def run_seed_evaluation(
                 qa,
                 top_k=top_k,
             )
-            for question in seed.questions
+            for question in selected_questions
         ]
     finally:
         environment.session.close()
@@ -336,6 +351,7 @@ def run_seed_evaluation(
         results,
         top_k=top_k,
         retriever_mode=retriever_mode,
+        split=split,
         embedding_name=type(selected_embedder).__name__,
         generator_name=generator_name,
     )

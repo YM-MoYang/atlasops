@@ -23,6 +23,9 @@ from atlasops.generation import (
 )
 from atlasops.hybrid import HybridRetrievalConfig, HybridRetrievalService
 from atlasops.ingestion import JobDispatcher, run_ingestion_job
+from atlasops.model_profiles import (
+    profile_for_embedding_mode,
+)
 from atlasops.qa import GroundedQAService
 from atlasops.reranking import (
     RerankerProvider,
@@ -96,6 +99,9 @@ def get_retrieval_service(
     client: Annotated[QdrantClient, Depends(get_qdrant_client)],
     embedder: Annotated[EmbeddingProvider, Depends(get_embedding_provider)],
 ) -> DenseRetrievalService:
+    profile = profile_for_embedding_mode(
+        os.getenv("ATLASOPS_EMBEDDING_MODE", "feature_hash")
+    )
     index = QdrantDenseIndex(
         client,
         collection_name=os.getenv(
@@ -108,7 +114,12 @@ def get_retrieval_service(
         session,
         index,
         embedder,
-        min_score=float(os.getenv("ATLASOPS_MIN_RETRIEVAL_SCORE", "0.25")),
+        min_score=float(
+            os.getenv(
+                "ATLASOPS_MIN_RETRIEVAL_SCORE",
+                str(profile.dense_min_score),
+            )
+        ),
     )
 
 
@@ -138,10 +149,16 @@ def get_qa_service(
 def get_sparse_retrieval_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> SparseRetrievalService:
+    profile = profile_for_embedding_mode(
+        os.getenv("ATLASOPS_EMBEDDING_MODE", "feature_hash")
+    )
     return SparseRetrievalService.from_session(
         session,
         minimum_score=float(
-            os.getenv("ATLASOPS_SPARSE_MIN_SCORE", "3.0")
+            os.getenv(
+                "ATLASOPS_SPARSE_MIN_SCORE",
+                str(profile.sparse_min_score),
+            )
         ),
     )
 
@@ -154,13 +171,24 @@ def get_hybrid_retrieval_service(
         Depends(get_sparse_retrieval_service),
     ],
 ) -> HybridRetrievalService:
+    profile = profile_for_embedding_mode(
+        os.getenv("ATLASOPS_EMBEDDING_MODE", "feature_hash")
+    )
     config = HybridRetrievalConfig(
-        rrf_k=int(os.getenv("ATLASOPS_HYBRID_RRF_K", "60")),
+        rrf_k=int(
+            os.getenv("ATLASOPS_HYBRID_RRF_K", str(profile.rrf_k))
+        ),
         dense_weight=float(
-            os.getenv("ATLASOPS_HYBRID_DENSE_WEIGHT", "1.0")
+            os.getenv(
+                "ATLASOPS_HYBRID_DENSE_WEIGHT",
+                str(profile.dense_weight),
+            )
         ),
         sparse_weight=float(
-            os.getenv("ATLASOPS_HYBRID_SPARSE_WEIGHT", "1.0")
+            os.getenv(
+                "ATLASOPS_HYBRID_SPARSE_WEIGHT",
+                str(profile.sparse_weight),
+            )
         ),
         dense_candidate_limit=int(
             os.getenv("ATLASOPS_HYBRID_DENSE_LIMIT", "20")
@@ -196,7 +224,13 @@ def get_hybrid_rerank_service(
                 os.getenv("ATLASOPS_RERANK_CANDIDATE_LIMIT", "20")
             ),
             minimum_score=float(
-                os.getenv("ATLASOPS_RERANK_MIN_SCORE", "0.05")
+                os.getenv(
+                    "ATLASOPS_RERANK_MIN_SCORE",
+                    "0.0"
+                    if os.getenv("ATLASOPS_RERANKER_MODE", "lexical")
+                    == "sentence_transformers"
+                    else "0.05",
+                )
             ),
             max_per_logical_document=int(
                 os.getenv("ATLASOPS_RERANK_MAX_PER_DOCUMENT", "2")

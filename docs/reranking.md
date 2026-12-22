@@ -50,12 +50,13 @@ CrossEncoder(model_name, max_length=max_length)
 
 ```text
 ATLASOPS_RERANKER_MODE=sentence_transformers
-ATLASOPS_RERANKER_MODEL=BAAI/bge-reranker-v2-m3
+ATLASOPS_RERANKER_MODEL=BAAI/bge-reranker-base
 ATLASOPS_RERANKER_BATCH_SIZE=16
 ATLASOPS_RERANKER_MAX_LENGTH=512
+ATLASOPS_RERANK_MIN_SCORE=0.0
 ```
 
-Day 13 当时没有模型缓存，因此当日数字来自词法 fallback。Day 14 已安装 GPU PyTorch、真实依赖和模型缓存；选择真实模式但依赖缺失时仍会给出明确配置错误。
+Day 13 当时没有模型缓存，因此当日数字来自词法 fallback。Day 14 已安装 GPU PyTorch、真实依赖和模型缓存；选择真实模式但依赖缺失时仍会给出明确配置错误。真实 Cross-Encoder 使用原始 logits，安全过滤已由上游 Dense/Sparse 阈值完成，因此真实模式校准阈值为 `0.0`；词法 fallback 保留 `0.05` 默认值。
 
 ## 候选预算与阈值
 

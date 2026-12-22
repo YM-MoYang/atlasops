@@ -24,7 +24,7 @@ from atlasops.db.models import (
 )
 from atlasops.dense_index import DenseIndexService, QdrantDenseIndex
 from atlasops.embedding import EmbeddingProvider
-from atlasops.hybrid import HybridRetrievalService
+from atlasops.hybrid import HybridRetrievalConfig, HybridRetrievalService
 from atlasops.parsing import parse_document
 from atlasops.reranking import (
     LexicalCrossEncoderReranker,
@@ -53,6 +53,7 @@ def prepare_evaluation_environment(
     sparse_min_score: float,
     rerank_min_score: float,
     reranker: RerankerProvider | None = None,
+    hybrid_config: HybridRetrievalConfig | None = None,
 ) -> EvaluationEnvironment:
     engine = create_engine(
         "sqlite+pysqlite://",
@@ -197,6 +198,7 @@ def prepare_evaluation_environment(
             session,
             dense_retrieval,
             sparse_retrieval,
+            config=hybrid_config,
         )
         reranked_retrieval = RerankRetrievalService(
             hybrid_retrieval,
