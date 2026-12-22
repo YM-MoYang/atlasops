@@ -4,7 +4,7 @@ AtlasOps 是一个面向研发运维团队的多租户企业 RAG 知识库。项
 
 ## 当前阶段
 
-- 项目状态：访问控制、数据库、异步上传摄取和父子块切分已就绪
+- 项目状态：真实本地 Embedding、Hybrid RAG、CrossEncoder 与 100 题评测已就绪
 - 架构设计：[系统架构](docs/architecture.md)
 - 权限设计：[租户与文档访问控制](docs/access-control.md)
 - 数据模型：[数据库模型](docs/database-model.md)
@@ -18,6 +18,7 @@ AtlasOps 是一个面向研发运维团队的多租户企业 RAG 知识库。项
 - 引用校验：[引用契约与校验](docs/citation-validation.md)
 - 评测基线：[端到端评测基线](docs/evaluation-baseline.md)
 - 首周验收：[首周安全与数据基础报告](docs/week1-report.md)
+- 第二周验收：[真实模型与 100 题消融报告](docs/week2-report.md)
 - 逐文件导读：[项目正向导读](docs/project-walkthrough.md)
 
 ## 快速启动
@@ -35,7 +36,7 @@ uv run uvicorn atlasops.main:app --reload
 
 - 2 个租户、6 个测试用户。
 - 10 个文档版本，包含当前版本和历史版本。
-- 30 道初始评测题，覆盖单跳、多跳、表格、版本、无答案和权限场景。
+- 100 道评测题，覆盖单跳、多跳、表格、版本、无答案和权限场景。
 - 数据来源、版本关系和限制见 [数据卡](docs/data-card.md)。
 - 题型修正与证据校验细节见 [数据质量专项](docs/data-quality-review.md)。
 

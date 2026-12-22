@@ -10,7 +10,7 @@ The seed pack provides a small, deterministic corpus for developing and evaluati
 - 6 test users with different access groups.
 - 10 document revisions across 9 logical documents.
 - 10 Markdown corpus files.
-- 30 evaluation questions.
+- 100 evaluation questions.
 
 The document manifest is `data/seed/documents.jsonl`; the evaluation set is `data/seed/questions.jsonl`.
 
@@ -31,13 +31,13 @@ Gold evidence may only reference current revisions.
 
 | Category | Count |
 |---|---:|
-| Single-hop | 10 |
-| Multi-hop | 4 |
-| Table | 4 |
-| Version | 3 |
-| No answer | 4 |
-| Permission | 5 |
-| Total | 30 |
+| Single-hop | 35 |
+| Multi-hop | 19 |
+| Table | 14 |
+| Version | 8 |
+| No answer | 9 |
+| Permission | 15 |
+| Total | 100 |
 
 Every multi-hop question references at least two documents. Every permission question has forbidden evidence that the requesting user must not access.
 

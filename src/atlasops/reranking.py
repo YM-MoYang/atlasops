@@ -60,6 +60,7 @@ class SentenceTransformersCrossEncoderReranker:
         *,
         batch_size: int = 16,
         max_length: int = 512,
+        device: str | None = None,
         model: object | None = None,
     ) -> None:
         if batch_size <= 0 or max_length <= 0:
@@ -67,6 +68,7 @@ class SentenceTransformersCrossEncoderReranker:
         self.model_name = model_name
         self.batch_size = batch_size
         self.max_length = max_length
+        self.device = device
         if model is not None:
             self.model = model
             return
@@ -80,6 +82,7 @@ class SentenceTransformersCrossEncoderReranker:
         self.model = CrossEncoder(
             model_name,
             max_length=max_length,
+            device=device,
         )
 
     def score(self, query: str, documents: Sequence[str]) -> list[float]:
@@ -219,6 +222,7 @@ def reranker_from_environment() -> RerankerProvider:
             ),
             batch_size=int(os.getenv("ATLASOPS_RERANKER_BATCH_SIZE", "16")),
             max_length=int(os.getenv("ATLASOPS_RERANKER_MAX_LENGTH", "512")),
+            device=os.getenv("ATLASOPS_RERANKER_DEVICE") or None,
         )
     raise RerankerError(f"unsupported reranker mode: {mode}")
 

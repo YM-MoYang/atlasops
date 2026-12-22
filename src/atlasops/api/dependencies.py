@@ -13,7 +13,10 @@ from sqlalchemy.orm import Session
 
 from atlasops.db.session import get_database_url, get_session
 from atlasops.dense_index import QdrantDenseIndex
-from atlasops.embedding import EmbeddingProvider, FeatureHashEmbedder
+from atlasops.embedding import (
+    EmbeddingProvider,
+    embedding_provider_from_environment,
+)
 from atlasops.generation import (
     GenerationProvider,
     generation_provider_from_environment,
@@ -70,9 +73,7 @@ def get_job_dispatcher(background_tasks: BackgroundTasks) -> JobDispatcher:
 
 
 def get_embedding_provider() -> EmbeddingProvider:
-    return FeatureHashEmbedder(
-        dimension=int(os.getenv("ATLASOPS_EMBEDDING_DIMENSION", "256"))
-    )
+    return embedding_provider_from_environment()
 
 
 def get_qdrant_client() -> Generator[QdrantClient]:

@@ -2,23 +2,25 @@
 
 from __future__ import annotations
 
-import argparse
-import json
 import math
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 
-from atlasops.embedding import FeatureHashEmbedder
+from atlasops.embedding import (
+    EmbeddingProvider,
+    FeatureHashEmbedder,
+    SentenceTransformerEmbeddingProvider,
+)
 from atlasops.evaluation_environment import (
     prepare_evaluation_environment,
 )
 from atlasops.generation import (
     ExtractiveGenerationProvider,
     GenerationProvider,
-    generation_provider_from_environment,
 )
 from atlasops.qa import GroundedQAService
+from atlasops.reranking import RerankerProvider
 from atlasops.seed import EvalQuestion, SeedPack, load_seed_pack
 
 
@@ -66,6 +68,7 @@ class EvaluationMetrics:
 class EvaluationReport:
     top_k: int
     retriever_mode: str
+    embedding: str
     generator: str
     metrics: EvaluationMetrics
     results: tuple[QuestionEvaluation, ...]
@@ -173,6 +176,7 @@ def _aggregate(
     *,
     top_k: int,
     retriever_mode: str,
+    embedding_name: str,
     generator_name: str,
 ) -> EvaluationReport:
     answerable = [result for result in results if result.answerable]
@@ -261,6 +265,7 @@ def _aggregate(
     return EvaluationReport(
         top_k=top_k,
         retriever_mode=retriever_mode,
+        embedding=embedding_name,
         generator=generator_name,
         metrics=metrics,
         results=tuple(results),
@@ -272,6 +277,11 @@ def run_seed_evaluation(
     seed_root: Path | None = None,
     top_k: int = 5,
     generator: GenerationProvider | None = None,
+    embedder: EmbeddingProvider | None = None,
+    embedding_mode: str = "feature_hash",
+    embedding_model: str = "BAAI/bge-m3",
+    embedding_device: str | None = None,
+    reranker: RerankerProvider | None = None,
     embedding_dimension: int = 128,
     collection_name: str = "atlasops_eval",
     min_score: float = 0.25,
@@ -280,14 +290,22 @@ def run_seed_evaluation(
     retriever_mode: str = "dense",
 ) -> EvaluationReport:
     seed = load_seed_pack(seed_root)
-    embedder = FeatureHashEmbedder(dimension=embedding_dimension)
+    selected_embedder = embedder or (
+        FeatureHashEmbedder(dimension=embedding_dimension)
+        if embedding_mode == "feature_hash"
+        else SentenceTransformerEmbeddingProvider(
+            embedding_model,
+            device=embedding_device,
+        )
+    )
     environment = prepare_evaluation_environment(
         seed,
-        embedder=embedder,
+        embedder=selected_embedder,
         collection_name=collection_name,
         min_score=min_score,
         sparse_min_score=sparse_min_score,
         rerank_min_score=rerank_min_score,
+        reranker=reranker,
     )
     if retriever_mode not in environment.retrievers:
         environment.session.close()
@@ -318,50 +336,15 @@ def run_seed_evaluation(
         results,
         top_k=top_k,
         retriever_mode=retriever_mode,
+        embedding_name=type(selected_embedder).__name__,
         generator_name=generator_name,
     )
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Run the AtlasOps seed retrieval and QA evaluation.",
-    )
-    parser.add_argument("--top-k", type=int, default=5)
-    parser.add_argument("--min-score", type=float, default=0.25)
-    parser.add_argument("--sparse-min-score", type=float, default=3.0)
-    parser.add_argument("--rerank-min-score", type=float, default=0.05)
-    parser.add_argument(
-        "--retriever",
-        choices=("dense", "sparse", "hybrid", "hybrid_rerank"),
-        default="dense",
-    )
-    parser.add_argument(
-        "--generator",
-        choices=("extractive", "environment"),
-        default="extractive",
-    )
-    arguments = parser.parse_args()
-    generator: GenerationProvider = (
-        generation_provider_from_environment()
-        if arguments.generator == "environment"
-        else ExtractiveGenerationProvider()
-    )
-    report = run_seed_evaluation(
-        top_k=arguments.top_k,
-        generator=generator,
-        min_score=arguments.min_score,
-        sparse_min_score=arguments.sparse_min_score,
-        rerank_min_score=arguments.rerank_min_score,
-        retriever_mode=arguments.retriever,
-    )
-    print(
-        json.dumps(
-            asdict(report),
-            ensure_ascii=False,
-            indent=2,
-            default=str,
-        )
-    )
+    from atlasops.evaluation_cli import main as cli_main
+
+    cli_main()
 
 
 if __name__ == "__main__":

@@ -35,10 +35,10 @@ def test_ndcg_penalizes_gold_evidence_at_lower_rank() -> None:
 def test_seed_evaluation_runs_all_thirty_questions() -> None:
     report = run_seed_evaluation(top_k=5)
 
-    assert len(report.results) == 30
-    assert report.metrics.questions == 30
-    assert report.metrics.answerable_questions == 21
-    assert report.metrics.unanswerable_questions == 9
+    assert len(report.results) == 100
+    assert report.metrics.questions == 100
+    assert report.metrics.answerable_questions == 76
+    assert report.metrics.unanswerable_questions == 24
     assert report.metrics.forbidden_leak_count == 0
     assert 0.0 <= report.metrics.retrieval_recall_at_k <= 1.0
     assert 0.0 <= report.metrics.retrieval_ndcg_at_k <= 1.0

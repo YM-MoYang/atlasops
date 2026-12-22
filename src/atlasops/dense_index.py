@@ -8,14 +8,10 @@ from uuid import NAMESPACE_URL, uuid5
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
-    DatetimeRange,
     Distance,
     FieldCondition,
     Filter,
-    IsNullCondition,
-    MatchAny,
     MatchValue,
-    PayloadField,
     PayloadSchemaType,
     PointStruct,
     VectorParams,
@@ -29,6 +25,7 @@ from atlasops.db.models import (
     DocumentRevision,
     RevisionAclGroup,
 )
+from atlasops.dense_filters import build_dense_query_filter
 from atlasops.embedding import EmbeddingProvider
 
 
@@ -80,6 +77,16 @@ class QdrantDenseIndex:
                     distance=Distance.COSINE,
                 ),
             )
+        else:
+            collection_info = self.client.get_collection(self.collection_name)
+            vectors = collection_info.config.params.vectors
+            existing_size = getattr(vectors, "size", None)
+            if existing_size is not None and existing_size != self.vector_size:
+                raise ValueError(
+                    f"Qdrant collection {self.collection_name} has vector size "
+                    f"{existing_size}, expected {self.vector_size}; use a new "
+                    "collection name when changing embedding models"
+                )
         for field_name in (
             "tenant_id",
             "acl_groups",
@@ -193,54 +200,10 @@ class QdrantDenseIndex:
         if limit <= 0:
             raise ValueError("retrieval limit must be positive")
 
-        effective_from_filter = Filter(
-            should=[
-                IsNullCondition(
-                    is_null=PayloadField(key="effective_from"),
-                ),
-                FieldCondition(
-                    key="effective_from",
-                    range=DatetimeRange(lte=scope.as_of),
-                ),
-            ]
-        )
-        effective_to_filter = Filter(
-            should=[
-                IsNullCondition(
-                    is_null=PayloadField(key="effective_to"),
-                ),
-                FieldCondition(
-                    key="effective_to",
-                    range=DatetimeRange(gt=scope.as_of),
-                ),
-            ]
-        )
-        query_filter = Filter(
-            must=[
-                FieldCondition(
-                    key="tenant_id",
-                    match=MatchValue(value=scope.tenant_id),
-                ),
-                FieldCondition(
-                    key="chunk_kind",
-                    match=MatchValue(value="child"),
-                ),
-                FieldCondition(
-                    key="is_current",
-                    match=MatchValue(value=True),
-                ),
-                FieldCondition(
-                    key="acl_groups",
-                    match=MatchAny(any=sorted(scope.allowed_groups)),
-                ),
-                effective_from_filter,
-                effective_to_filter,
-            ]
-        )
         response = self.client.query_points(
             collection_name=self.collection_name,
             query=query_vector,
-            query_filter=query_filter,
+            query_filter=build_dense_query_filter(scope),
             limit=limit,
             with_payload=True,
             with_vectors=False,

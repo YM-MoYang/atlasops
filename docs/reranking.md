@@ -1,5 +1,7 @@
 # Cross-Encoder 重排与阈值对照
 
+> Day 14 更新：已安装真实 `BAAI/bge-reranker-base`。真实模型在 100 题上的完整结果见 `week2-report.md`；本文保留 Day 13 词法 fallback 的对照记录。
+
 ## 架构
 
 ```text
@@ -53,7 +55,7 @@ ATLASOPS_RERANKER_BATCH_SIZE=16
 ATLASOPS_RERANKER_MAX_LENGTH=512
 ```
 
-本机当前没有 `sentence-transformers`、PyTorch 或模型缓存，因此 Day 13 实际结果来自词法 fallback。选择真实模式但依赖缺失时会给出明确配置错误。
+Day 13 当时没有模型缓存，因此当日数字来自词法 fallback。Day 14 已安装 GPU PyTorch、真实依赖和模型缓存；选择真实模式但依赖缺失时仍会给出明确配置错误。
 
 ## 候选预算与阈值
 
@@ -141,7 +143,7 @@ Rerank min_score = 0.05
 
 ## 当前限制
 
-- 本机未安装真实 Cross-Encoder，当前实测是 fallback。
+- Day 13 的表格属于 fallback 实测；真实模型结果见第二周报告。
 - 30 题合成集过小，不能用于最终超参数泛化。
 - 尚无真实语义 Embedding，Dense 指标明显偏低。
 - 后续需要在真实模型服务上重复对照，并扩展到 100 题以上。

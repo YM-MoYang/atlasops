@@ -12,7 +12,7 @@ def test_seed_pack_has_expected_scale() -> None:
     assert len(seed.tenants) == 2
     assert len(seed.users) == 6
     assert len(seed.documents) == 10
-    assert len(seed.questions) == 30
+    assert len(seed.questions) == 100
 
 
 def test_seed_pack_covers_required_question_categories() -> None:

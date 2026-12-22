@@ -9,19 +9,19 @@
 - Python 3.12 + uv 工程环境。
 - FastAPI 最小可运行服务。
 - 多租户、用户组、文档版本和有效期的访问控制模型。
-- 双租户合成语料、文档清单、用户清单和 30 道评测题。
+- 双租户合成语料、文档清单、用户清单和 100 道评测题。
 - 数据一致性、ACL 和评测证据合法性测试。
 - SQLAlchemy 文档模型和首个 Alembic 迁移。
 - 上传 API、SHA-256 去重、内容寻址本地存储和 Markdown/TXT/PDF 基础解析。
 - 异步摄取 worker、任务查询/重试、对象存储协议和父子块切分。
 - Dense/Sparse/Hybrid、Cross-Encoder 适配器、阈值校准和四模式对照。
 - ACL 前置过滤 Dense Top-k、parent 展开、无证据状态和安全检索 API。
-- 精确引用 span、严格 QA、30 题端到端评测和可复现基线指标。
+- 真实 bge-m3、BM25、Hybrid、CrossEncoder 和 100 题消融基线。
 
 当前项目尚未完成：
 
 - 持久分布式任务队列、自动退避重试和 OCR。
-- BM25/Sparse 索引。
+- 真实生成 LLM 服务、持久 PostgreSQL/Qdrant 部署验证。
 - 多轮对话和流式输出。
 - Web UI。
 
@@ -128,12 +128,12 @@
 | `src/atlasops/storage.py` | 80 | ObjectStore 协议和本地内容寻址存储 |
 | `src/atlasops/chunking.py` | 179 | parent/child 块切分 |
 | `src/atlasops/ingestion.py` | 173 | 可重试摄取 worker 和任务状态 |
-| `src/atlasops/embedding.py` | 72 | Embedding 协议和确定性哈希 fallback |
-| `src/atlasops/dense_index.py` | 307 | Qdrant collection、批量 upsert 与删除 |
+| `src/atlasops/embedding.py` | 187 | 哈希 fallback 与真实 SentenceTransformer Embedding |
+| `dense_index.py` / `dense_filters.py` | 357 / 63 | Qdrant 索引、查询前安全过滤 |
 | `src/atlasops/retrieval.py` | 200 | 安全 Dense 检索、数据库复核和 parent 展开 |
 | `src/atlasops/api/retrieval.py` | 76 | 检索 HTTP 接口 |
 | `generation.py` / `citations.py` | 200 / 174 | 生成协议、精确引文 span 和支持度校验 |
-| `src/atlasops/qa.py` / `api/qa.py` / `evaluation.py` | 127 / 90 / 342 | QA、引用拒答、指标与环境评测 |
+| `qa.py` / `api/qa.py` / `evaluation.py` / `evaluation_cli.py` | 127 / 90 / 351 / 103 | QA、引用拒答、指标与真实模型 CLI |
 | `reranking.py` / `hybrid.py` / `sparse.py` | 228 / 192 / 347 | Reranker、RRF、BM25 与统一候选 |
 | `src/atlasops/uploads.py` | 231 | 去重、revision 切换和任务入队服务 |
 | `src/atlasops/api/auth.py` | 25 | 开发期身份头解析 |
@@ -147,7 +147,7 @@
 | `tests/test_parsing.py` | 110 | Markdown、TXT 和 PDF 解析测试 |
 | `tests/test_chunking.py` | 106 | 父子块预算、标题分组和页码测试 |
 | `tests/test_uploads.py` | 269 | 上传、任务、去重、worker 与 retry 测试 |
-| `tests/test_embedding.py` | 43 | 向量确定性、归一化和相关性测试 |
+| `tests/test_embedding.py` | 82 | 哈希 fallback、真实模型适配器与向量测试 |
 | `tests/test_dense_index.py` | 337 | Qdrant payload、批次、替换、删除和 100 文档测试 |
 | `tests/test_retrieval.py` | 337 | 租户、ACL、有效期、无答案和 API 检索测试 |
 | `test_reranking.py` / `test_hybrid.py` / `test_sparse.py` / `test_generation.py` / `test_qa.py` / `test_citations.py` / `test_evaluation.py` | 191 / 246 / 344 / 121 / 206 / 124 / 47 | 重排、RRF、Sparse、生成、引用、QA 与评测测试 |
@@ -159,7 +159,7 @@
 | `data/seed/tenants.json` | 13 | 2 个租户和合法组 |
 | `data/seed/users.jsonl` | 7 | 6 个用户 |
 | `data/seed/documents.jsonl` | 11 | 10 个文档版本 |
-| `data/seed/questions.jsonl` | 31 | 30 道评测题 |
+| `data/seed/questions.jsonl` | 101 | 100 道评测题 |
 | `data/seed/README.md` | 6 | 合成数据声明 |
 
 ### 语料文件
@@ -181,16 +181,16 @@
 
 | 文件 | 行数 | 说明 |
 |---|---:|---|
-| `pyproject.toml` | 42 | 项目元数据、数据库/上传/Qdrant 依赖和工具配置 |
+| `pyproject.toml` | 57 | 核心依赖、可选 ML 组与 CUDA 索引配置 |
 | `alembic.ini` | 40 | Alembic 配置 |
 | `migrations/env.py` | 60 | Alembic 在线/离线环境 |
 | `migrations/versions/ca25e125ae7a_initial_document_model.py` | 279 | 首个数据库结构迁移 |
 | `migrations/versions/bfd9b3f6de5e_deduplicate_content_per_tenant.py` | 33 | 租户内 checksum 唯一约束 |
 | `migrations/versions/5bf6d13fda4a_add_parent_child_chunk_kind.py` | 43 | 父子块类型及约束 |
-| `uv.lock` | 1336 | 依赖锁文件，只使用定向查询 |
-| `.env.example` | 28 | 数据库、Qdrant、检索阈值、Hybrid、Reranker 与生成配置 |
+| `uv.lock` | 2329 | 含 CPU/GPU 平台依赖的锁文件，只做定向查询 |
+| `.env.example` | 34 | 数据库、真实模型、阈值、Hybrid、Reranker 与生成配置 |
 | `.gitignore` | 27 | 忽略虚拟环境、IDE 元数据、密钥、本地计划和原始数据 |
-| `README.md` | 62 | 项目入口、启动方式和数据概况 |
+| `README.md` | 63 | 项目入口、启动方式和数据概况 |
 | `CONTRIBUTING.md` | 20 | 上下文安全和代码卫生规范 |
 | `docs/architecture.md` | 62 | 目标链路、离线摄取、权限和引用契约 |
 | `docs/access-control.md` | 20 | ACL 设计原则和领域对象 |
@@ -251,7 +251,7 @@
 
 `tests/test_seed.py` 验证：
 
-- 2 个租户、6 个用户、10 个文档版本和 30 道题。
+- 2 个租户、6 个用户、10 个文档版本和 100 道题。
 - 六类问题全部存在。
 - 每个逻辑文档恰有一个当前版本。
 - 权限题的禁止证据确实不可访问。
@@ -320,7 +320,7 @@ uv sync
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-当前预期结果是 80 个测试通过，Ruff 无错误。Qdrant local mode 会提示 payload indexes 只在 server 生效；FastAPI 测试客户端可能出现 `httpx2` 提示。
+当前预期结果是 81 个测试通过，Ruff 无错误。真实模型离线评测需要 `uv sync --extra ml` 与本地模型缓存。
 
 ### 第三步：理解最小服务
 
@@ -396,5 +396,5 @@ Get-Content .\data\seed\questions.jsonl | ForEach-Object { $_ | ConvertFrom-Json
 
 ## 9. 下一阶段
 
-Day 13 重排与阈值已完成；下一步是多轮/多跳证据融合、冲突版本和 20 道新增评测题。
+Day 14 真实模型和 100 题消融已完成；下一步是多轮/多跳证据融合、冲突版本和新增评测题。
 

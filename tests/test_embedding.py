@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import math
 
-from atlasops.embedding import FeatureHashEmbedder
+from atlasops.embedding import (
+    FeatureHashEmbedder,
+    SentenceTransformerEmbeddingProvider,
+)
 
 
 def cosine(left: list[float], right: list[float]) -> float:
@@ -40,4 +43,40 @@ def test_invalid_embedding_dimension_is_rejected() -> None:
         assert "at least 16" in str(error)
     else:
         raise AssertionError("dimension validation did not run")
+
+
+def test_sentence_transformer_adapter_supports_query_prefix_and_batches() -> None:
+    class FakeSentenceTransformer:
+        def get_embedding_dimension(self) -> int:
+            return 3
+
+        def encode(
+            self,
+            texts: list[str],
+            *,
+            batch_size: int,
+            normalize_embeddings: bool,
+            show_progress_bar: bool,
+        ) -> list[list[float]]:
+            assert batch_size == 2
+            assert normalize_embeddings is True
+            assert show_progress_bar is False
+            return [
+                [float(index + 1), float(len(text)), 1.0]
+                for index, text in enumerate(texts)
+            ]
+
+    provider = SentenceTransformerEmbeddingProvider(
+        "fake-model",
+        batch_size=2,
+        query_prefix="query: ",
+        model=FakeSentenceTransformer(),
+    )
+
+    documents = provider.embed_documents(["short", "a passage"])
+    query = provider.embed_query("value")
+
+    assert provider.dimension == 3
+    assert documents == [[1.0, 5.0, 1.0], [2.0, 9.0, 1.0]]
+    assert query == [1.0, len("query: value"), 1.0]
 

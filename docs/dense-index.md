@@ -30,7 +30,7 @@ class EmbeddingProvider(Protocol):
     def embed_query(self, text: str) -> list[float]: ...
 ```
 
-当前实现 `FeatureHashEmbedder`：
+开发/测试 fallback 是 `FeatureHashEmbedder`：
 
 - 对英文 token、相邻词、中文单字和双字进行特征哈希。
 - 输出固定维度 L2 归一化向量。
@@ -38,6 +38,8 @@ class EmbeddingProvider(Protocol):
 - 它是开发与测试 fallback，不具备生产语义模型的同义改写能力。
 
 生产部署应将该接口替换为 BGE、Qwen Embedding 或实际选定的云端适配器，而不修改索引服务。
+
+Day 14 已实现 `SentenceTransformerEmbeddingProvider` 并安装本地 `BAAI/bge-m3`；API 与评测器可以通过配置切换到真实 1024 维模型。
 
 ## Qdrant collection
 
@@ -110,7 +112,7 @@ Qdrant local mode 会提示 payload indexes 只对真实 server 生效。这是�
 
 ## 当前限制
 
-- `FeatureHashEmbedder` 是词法 fallback，不代表生产语义质量。
+- `FeatureHashEmbedder` 仍是测试 fallback；真实质量应使用已经接入的 `SentenceTransformerEmbeddingProvider`。
 - 安全 Top-k search 已在 Day 7 实现，见 `retrieval-api.md`。
 - 尚未把索引步骤自动挂到 worker 成功回调；当前由索引服务显式调用，后续需要独立索引任务状态。
 - 尚未建立 BM25/Sparse 索引。

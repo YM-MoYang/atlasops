@@ -91,13 +91,13 @@ uv run python -m atlasops.seed
 tenants: 2
 users: 6
 document revisions: 10
-questions: 30
-  multi_hop: 4
-  no_answer: 4
-  permission: 5
-  single_hop: 10
-  table: 4
-  version: 3
+questions: 100
+  multi_hop: 19
+  no_answer: 9
+  permission: 15
+  single_hop: 35
+  table: 14
+  version: 8
 ```
 
 ## 5. 测试对应关系
@@ -128,7 +128,7 @@ assert all(
 `docs/data-card.md` 记录：
 
 - 数据目的和范围。
-- 2 个租户、6 个用户、10 个文档 revision 和 30 道题。
+- 2 个租户、6 个用户、10 个文档 revision 和 100 道题。
 - token 政策的当前版本与历史版本。
 - 六类问题的最终分布。
 - 合成数据来源和安全声明。

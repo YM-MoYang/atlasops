@@ -23,11 +23,12 @@ from atlasops.db.models import (
     UserGroupMembership,
 )
 from atlasops.dense_index import DenseIndexService, QdrantDenseIndex
-from atlasops.embedding import FeatureHashEmbedder
+from atlasops.embedding import EmbeddingProvider
 from atlasops.hybrid import HybridRetrievalService
 from atlasops.parsing import parse_document
 from atlasops.reranking import (
     LexicalCrossEncoderReranker,
+    RerankerProvider,
     RerankRetrievalConfig,
     RerankRetrievalService,
 )
@@ -46,11 +47,12 @@ class EvaluationEnvironment:
 def prepare_evaluation_environment(
     seed: SeedPack,
     *,
-    embedder: FeatureHashEmbedder,
+    embedder: EmbeddingProvider,
     collection_name: str,
     min_score: float,
     sparse_min_score: float,
     rerank_min_score: float,
+    reranker: RerankerProvider | None = None,
 ) -> EvaluationEnvironment:
     engine = create_engine(
         "sqlite+pysqlite://",
@@ -198,7 +200,7 @@ def prepare_evaluation_environment(
         )
         reranked_retrieval = RerankRetrievalService(
             hybrid_retrieval,
-            LexicalCrossEncoderReranker(),
+            reranker or LexicalCrossEncoderReranker(),
             config=RerankRetrievalConfig(
                 candidate_limit=20,
                 minimum_score=rerank_min_score,
