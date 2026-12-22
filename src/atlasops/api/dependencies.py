@@ -21,6 +21,7 @@ from atlasops.generation import (
 from atlasops.ingestion import JobDispatcher, run_ingestion_job
 from atlasops.qa import GroundedQAService
 from atlasops.retrieval import DenseRetrievalService
+from atlasops.sparse import SparseRetrievalService
 from atlasops.storage import LocalObjectStore
 
 
@@ -124,4 +125,10 @@ def get_qa_service(
             os.getenv("ATLASOPS_QA_MAX_CONTEXT_CHARS", "8000")
         ),
     )
+
+
+def get_sparse_retrieval_service(
+    session: Annotated[Session, Depends(get_session)],
+) -> SparseRetrievalService:
+    return SparseRetrievalService.from_session(session)
 

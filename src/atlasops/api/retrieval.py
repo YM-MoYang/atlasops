@@ -9,8 +9,12 @@ from pydantic import BaseModel, Field
 
 from atlasops.access import UserContext
 from atlasops.api.auth import get_user_context
-from atlasops.api.dependencies import get_retrieval_service
-from atlasops.retrieval import DenseRetrievalService, RetrievedChunk
+from atlasops.api.dependencies import (
+    get_retrieval_service,
+    get_sparse_retrieval_service,
+)
+from atlasops.retrieval import DenseRetrievalService, RetrievalCandidate
+from atlasops.sparse import SparseRetrievalService
 
 router = APIRouter(prefix="/api/v1/retrieval", tags=["retrieval"])
 
@@ -31,6 +35,7 @@ class RetrievedChunkResponse(BaseModel):
     page_start: int | None
     page_end: int | None
     heading_path: list[str]
+    retriever: str
 
 
 class SearchResponse(BaseModel):
@@ -39,7 +44,7 @@ class SearchResponse(BaseModel):
     hits: list[RetrievedChunkResponse]
 
 
-def _response(chunk: RetrievedChunk) -> RetrievedChunkResponse:
+def _response(chunk: RetrievalCandidate) -> RetrievedChunkResponse:
     return RetrievedChunkResponse(
         chunk_id=chunk.chunk_id,
         parent_chunk_id=chunk.parent_chunk_id,
@@ -51,6 +56,7 @@ def _response(chunk: RetrievedChunk) -> RetrievedChunkResponse:
         page_start=chunk.page_start,
         page_end=chunk.page_end,
         heading_path=list(chunk.heading_path),
+        retriever=chunk.retriever,
     )
 
 
@@ -59,6 +65,30 @@ def search(
     request: SearchRequest,
     context: Annotated[UserContext, Depends(get_user_context)],
     service: Annotated[DenseRetrievalService, Depends(get_retrieval_service)],
+) -> SearchResponse:
+    try:
+        result = service.search(
+            context,
+            request.query,
+            top_k=request.top_k,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return SearchResponse(
+        query=result.query,
+        status=result.status,
+        hits=[_response(chunk) for chunk in result.hits],
+    )
+
+
+@router.post("/sparse/search", response_model=SearchResponse)
+def sparse_search(
+    request: SearchRequest,
+    context: Annotated[UserContext, Depends(get_user_context)],
+    service: Annotated[
+        SparseRetrievalService,
+        Depends(get_sparse_retrieval_service),
+    ],
 ) -> SearchResponse:
     try:
         result = service.search(

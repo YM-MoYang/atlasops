@@ -20,7 +20,7 @@ from atlasops.embedding import EmbeddingProvider
 
 
 @dataclass(frozen=True)
-class RetrievedChunk:
+class RetrievalCandidate:
     chunk_id: str
     parent_chunk_id: str | None
     logical_document_id: str
@@ -31,6 +31,10 @@ class RetrievedChunk:
     page_start: int | None
     page_end: int | None
     heading_path: tuple[str, ...]
+    retriever: str = "dense"
+
+
+RetrievedChunk = RetrievalCandidate
 
 
 @dataclass(frozen=True)
