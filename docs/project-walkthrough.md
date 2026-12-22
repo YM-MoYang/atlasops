@@ -14,7 +14,7 @@
 - SQLAlchemy 文档模型和首个 Alembic 迁移。
 - 上传 API、SHA-256 去重、内容寻址本地存储和 Markdown/TXT/PDF 基础解析。
 - 异步摄取 worker、任务查询/重试、对象存储协议和父子块切分。
-- Dense Embedding、Qdrant 批量索引、独立 BM25/Sparse 路径和统一 candidate。
+- Dense、BM25、统一 candidate、加权 RRF、去重和 Hybrid API。
 - ACL 前置过滤 Dense Top-k、parent 展开、无证据状态和安全检索 API。
 - 精确引用 span、严格 QA、30 题端到端评测和可复现基线指标。
 
@@ -134,7 +134,7 @@
 | `src/atlasops/api/retrieval.py` | 76 | 检索 HTTP 接口 |
 | `generation.py` / `citations.py` | 200 / 174 | 生成协议、精确引文 span 和支持度校验 |
 | `src/atlasops/qa.py` / `api/qa.py` / `evaluation.py` | 127 / 90 / 342 | QA、引用拒答、指标与环境评测 |
-| `sparse.py` / `evaluation_environment.py` | 347 / 187 | BM25、统一候选与隔离评测环境 |
+| `hybrid.py` / `sparse.py` / `evaluation_environment.py` | 192 / 347 / 187 | RRF、BM25、统一候选与评测环境 |
 | `src/atlasops/uploads.py` | 231 | 去重、revision 切换和任务入队服务 |
 | `src/atlasops/api/auth.py` | 25 | 开发期身份头解析 |
 | `src/atlasops/api/dependencies.py` | 50 | 存储与后台任务调度依赖 |
@@ -150,7 +150,7 @@
 | `tests/test_embedding.py` | 43 | 向量确定性、归一化和相关性测试 |
 | `tests/test_dense_index.py` | 337 | Qdrant payload、批次、替换、删除和 100 文档测试 |
 | `tests/test_retrieval.py` | 337 | 租户、ACL、有效期、无答案和 API 检索测试 |
-| `test_sparse.py` / `test_generation.py` / `test_qa.py` / `test_citations.py` / `test_evaluation.py` | 344 / 121 / 206 / 124 / 47 | Sparse、生成、引用、QA 与完整评测测试 |
+| `test_hybrid.py` / `test_sparse.py` / `test_generation.py` / `test_qa.py` / `test_citations.py` / `test_evaluation.py` | 246 / 344 / 121 / 206 / 124 / 47 | Hybrid、Sparse、生成、引用、QA 与评测测试 |
 
 ### 数据清单
 
@@ -188,9 +188,9 @@
 | `migrations/versions/bfd9b3f6de5e_deduplicate_content_per_tenant.py` | 33 | 租户内 checksum 唯一约束 |
 | `migrations/versions/5bf6d13fda4a_add_parent_child_chunk_kind.py` | 43 | 父子块类型及约束 |
 | `uv.lock` | 1336 | 依赖锁文件，只使用定向查询 |
-| `.env.example` | 15 | 数据库、Qdrant、检索阈值、Embedding、生成与模型配置 |
+| `.env.example` | 20 | 数据库、Qdrant、检索阈值、Hybrid RRF、生成与模型配置 |
 | `.gitignore` | 27 | 忽略虚拟环境、IDE 元数据、密钥、本地计划和原始数据 |
-| `README.md` | 60 | 项目入口、启动方式和数据概况 |
+| `README.md` | 61 | 项目入口、启动方式和数据概况 |
 | `CONTRIBUTING.md` | 20 | 上下文安全和代码卫生规范 |
 | `docs/architecture.md` | 62 | 目标链路、离线摄取、权限和引用契约 |
 | `docs/access-control.md` | 20 | ACL 设计原则和领域对象 |
@@ -320,7 +320,7 @@ uv sync
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-当前预期结果是 70 个测试通过，Ruff 无错误。Qdrant local mode 会提示 payload indexes 只在 server 生效；FastAPI 测试客户端可能出现 `httpx2` 提示。
+当前预期结果是 75 个测试通过，Ruff 无错误。Qdrant local mode 会提示 payload indexes 只在 server 生效；FastAPI 测试客户端可能出现 `httpx2` 提示。
 
 ### 第三步：理解最小服务
 
@@ -396,5 +396,5 @@ Get-Content .\data\seed\questions.jsonl | ForEach-Object { $_ | ConvertFrom-Json
 
 ## 9. 下一阶段
 
-Day 11 Sparse 检索已完成；下一步是 Dense/Sparse RRF、重排器和 Hybrid 消融。
+Day 12 Hybrid RRF 已完成；下一步是 Cross-Encoder 重排、父子块上下文和无答案阈值实验。
 

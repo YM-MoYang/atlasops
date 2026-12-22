@@ -10,10 +10,16 @@ from pydantic import BaseModel, Field
 from atlasops.access import UserContext
 from atlasops.api.auth import get_user_context
 from atlasops.api.dependencies import (
+    get_hybrid_retrieval_service,
     get_retrieval_service,
     get_sparse_retrieval_service,
 )
-from atlasops.retrieval import DenseRetrievalService, RetrievalCandidate
+from atlasops.hybrid import HybridRetrievalService
+from atlasops.retrieval import (
+    DenseRetrievalService,
+    RetrievalCandidate,
+    RetrieverContribution,
+)
 from atlasops.sparse import SparseRetrievalService
 
 router = APIRouter(prefix="/api/v1/retrieval", tags=["retrieval"])
@@ -36,6 +42,13 @@ class RetrievedChunkResponse(BaseModel):
     page_end: int | None
     heading_path: list[str]
     retriever: str
+    component_scores: list[RetrieverContributionResponse]
+
+
+class RetrieverContributionResponse(BaseModel):
+    retriever: str
+    rank: int
+    raw_score: float
 
 
 class SearchResponse(BaseModel):
@@ -57,6 +70,20 @@ def _response(chunk: RetrievalCandidate) -> RetrievedChunkResponse:
         page_end=chunk.page_end,
         heading_path=list(chunk.heading_path),
         retriever=chunk.retriever,
+        component_scores=[
+            _contribution_response(contribution)
+            for contribution in chunk.component_scores
+        ],
+    )
+
+
+def _contribution_response(
+    contribution: RetrieverContribution,
+) -> RetrieverContributionResponse:
+    return RetrieverContributionResponse(
+        retriever=contribution.retriever,
+        rank=contribution.rank,
+        raw_score=contribution.raw_score,
     )
 
 
@@ -88,6 +115,30 @@ def sparse_search(
     service: Annotated[
         SparseRetrievalService,
         Depends(get_sparse_retrieval_service),
+    ],
+) -> SearchResponse:
+    try:
+        result = service.search(
+            context,
+            request.query,
+            top_k=request.top_k,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return SearchResponse(
+        query=result.query,
+        status=result.status,
+        hits=[_response(chunk) for chunk in result.hits],
+    )
+
+
+@router.post("/hybrid/search", response_model=SearchResponse)
+def hybrid_search(
+    request: SearchRequest,
+    context: Annotated[UserContext, Depends(get_user_context)],
+    service: Annotated[
+        HybridRetrievalService,
+        Depends(get_hybrid_retrieval_service),
     ],
 ) -> SearchResponse:
     try:

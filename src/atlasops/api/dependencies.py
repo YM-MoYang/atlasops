@@ -18,6 +18,7 @@ from atlasops.generation import (
     GenerationProvider,
     generation_provider_from_environment,
 )
+from atlasops.hybrid import HybridRetrievalConfig, HybridRetrievalService
 from atlasops.ingestion import JobDispatcher, run_ingestion_job
 from atlasops.qa import GroundedQAService
 from atlasops.retrieval import DenseRetrievalService
@@ -131,4 +132,35 @@ def get_sparse_retrieval_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> SparseRetrievalService:
     return SparseRetrievalService.from_session(session)
+
+
+def get_hybrid_retrieval_service(
+    session: Annotated[Session, Depends(get_session)],
+    dense: Annotated[DenseRetrievalService, Depends(get_retrieval_service)],
+    sparse: Annotated[
+        SparseRetrievalService,
+        Depends(get_sparse_retrieval_service),
+    ],
+) -> HybridRetrievalService:
+    config = HybridRetrievalConfig(
+        rrf_k=int(os.getenv("ATLASOPS_HYBRID_RRF_K", "60")),
+        dense_weight=float(
+            os.getenv("ATLASOPS_HYBRID_DENSE_WEIGHT", "1.0")
+        ),
+        sparse_weight=float(
+            os.getenv("ATLASOPS_HYBRID_SPARSE_WEIGHT", "1.0")
+        ),
+        dense_candidate_limit=int(
+            os.getenv("ATLASOPS_HYBRID_DENSE_LIMIT", "20")
+        ),
+        sparse_candidate_limit=int(
+            os.getenv("ATLASOPS_HYBRID_SPARSE_LIMIT", "20")
+        ),
+    )
+    return HybridRetrievalService(
+        session,
+        dense,
+        sparse,
+        config=config,
+    )
 

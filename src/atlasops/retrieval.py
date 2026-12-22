@@ -20,6 +20,13 @@ from atlasops.embedding import EmbeddingProvider
 
 
 @dataclass(frozen=True)
+class RetrieverContribution:
+    retriever: str
+    rank: int
+    raw_score: float
+
+
+@dataclass(frozen=True)
 class RetrievalCandidate:
     chunk_id: str
     parent_chunk_id: str | None
@@ -32,6 +39,7 @@ class RetrievalCandidate:
     page_end: int | None
     heading_path: tuple[str, ...]
     retriever: str = "dense"
+    component_scores: tuple[RetrieverContribution, ...] = ()
 
 
 RetrievedChunk = RetrievalCandidate
