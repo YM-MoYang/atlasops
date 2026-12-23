@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from atlasops.conversation import ConversationalRetrievalService
 from atlasops.db.session import get_database_url, get_session
-from atlasops.dense_index import QdrantDenseIndex
+from atlasops.dense_index import DenseIndexService, QdrantDenseIndex
 from atlasops.embedding import (
     EmbeddingProvider,
     embedding_provider_from_environment,
@@ -126,6 +126,22 @@ def get_retrieval_service(
             )
         ),
     )
+
+
+def get_dense_index_service(
+    session: Annotated[Session, Depends(get_session)],
+    client: Annotated[QdrantClient, Depends(get_qdrant_client)],
+    embedder: Annotated[EmbeddingProvider, Depends(get_embedding_provider)],
+) -> DenseIndexService:
+    index = QdrantDenseIndex(
+        client,
+        collection_name=os.getenv(
+            "ATLASOPS_QDRANT_COLLECTION",
+            "atlasops_dense",
+        ),
+        vector_size=embedder.dimension,
+    )
+    return DenseIndexService(session, index, embedder)
 
 
 def get_generation_provider() -> GenerationProvider:

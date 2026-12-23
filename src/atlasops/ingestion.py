@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
@@ -20,6 +22,8 @@ from atlasops.db.models import (
 from atlasops.db.session import get_database_url
 from atlasops.parsing import parse_document
 from atlasops.storage import LocalObjectStore, ObjectStore
+
+RevisionPublisher = Callable[[Session, DocumentRevision], None]
 
 
 class JobNotFoundError(LookupError):
@@ -40,10 +44,12 @@ class IngestionWorker:
         session: Session,
         object_store: ObjectStore,
         chunker: ParentChildChunker | None = None,
+        revision_publisher: RevisionPublisher | None = None,
     ) -> None:
         self.session = session
         self.object_store = object_store
         self.chunker = chunker or ParentChildChunker()
+        self.revision_publisher = revision_publisher
 
     def process(self, job_id: str) -> IngestionJob:
         job = self.session.get(IngestionJob, job_id)
@@ -115,6 +121,9 @@ class IngestionWorker:
                 if draft.kind is ChunkKind.CHILD
             ]
             self.session.add_all(children)
+            self.session.flush()
+            if revision.is_current and self.revision_publisher is not None:
+                self.revision_publisher(self.session, revision)
             job = self.session.get(IngestionJob, job_id)
             if job is None:
                 raise JobStateError("job disappeared during processing")
@@ -165,9 +174,65 @@ def run_ingestion_job(
 ) -> None:
     engine = create_engine(database_url or get_database_url(), pool_pre_ping=True)
     store = LocalObjectStore(Path(storage_root or "local/storage"))
+    publisher, close_publisher = _dense_revision_publisher()
     try:
         with Session(engine) as session:
-            IngestionWorker(session, store).process(job_id)
+            IngestionWorker(
+                session,
+                store,
+                revision_publisher=publisher,
+            ).process(job_id)
     finally:
+        close_publisher()
         engine.dispose()
+
+
+def _dense_revision_publisher() -> tuple[RevisionPublisher, Callable[[], None]]:
+    state: dict[str, object] = {}
+
+    def publish(session: Session, revision: DocumentRevision) -> None:
+        if not revision.is_current:
+            return
+        service = state.get("service")
+        if service is None:
+            from qdrant_client import QdrantClient
+
+            from atlasops.dense_index import DenseIndexService, QdrantDenseIndex
+            from atlasops.embedding import embedding_provider_from_environment
+
+            embedder = embedding_provider_from_environment()
+            qdrant_url = os.getenv("ATLASOPS_QDRANT_URL")
+            client = (
+                QdrantClient(url=qdrant_url)
+                if qdrant_url
+                else QdrantClient(
+                    path=str(
+                        Path(
+                            os.getenv(
+                                "ATLASOPS_QDRANT_PATH",
+                                "local/qdrant",
+                            )
+                        ).resolve()
+                    )
+                )
+            )
+            index = QdrantDenseIndex(
+                client,
+                collection_name=os.getenv(
+                    "ATLASOPS_QDRANT_COLLECTION",
+                    "atlasops_dense",
+                ),
+                vector_size=embedder.dimension,
+            )
+            service = DenseIndexService(session, index, embedder)
+            state["service"] = service
+            state["client"] = client
+        service.index_revision(revision.tenant_id, revision.revision_id)
+
+    def close() -> None:
+        client = state.get("client")
+        if client is not None:
+            client.close()
+
+    return publish, close
 

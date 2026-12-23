@@ -80,6 +80,7 @@ Worker
   -> ParentChildChunker 父子切分
   -> 写 parent chunks 并 flush
   -> 写 child chunks，关联 parent_chunk_id
+  -> 若 revision 仍为 current，则替换 Dense 中该逻辑文档的索引
   -> succeeded / failed
 ```
 
@@ -134,6 +135,15 @@ queued -> running -> succeeded
 `GET /api/v1/ingestion-jobs/{job_id}` 返回状态、attempts、错误和起止时间。错误任务只能重试，成功任务重复 retry 返回 409。
 
 任务响应同时包含 `duration_ms`：worker 已开始且已结束时返回毫秒耗时，queued、running 或 retry 后尚未执行时为 `null`。失败原因由 `error_message` 返回，上传 UI 会显示并提供重试入口。
+
+## 生命周期与一致性
+
+摄取成功发布、旧任务防覆盖、管理员删除和历史版本回切见 `security-consistency.md`：
+
+```text
+DELETE /api/v1/documents/{logical_document_id}
+POST   /api/v1/documents/{logical_document_id}/revisions/{revision_id}/activate
+```
 
 ## 当前限制
 

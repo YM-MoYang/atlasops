@@ -31,6 +31,8 @@ class ObjectStore(Protocol):
 
     def get(self, relative_path: str) -> bytes: ...
 
+    def delete(self, relative_path: str) -> None: ...
+
 
 class LocalObjectStore:
     def __init__(self, root: Path) -> None:
@@ -78,3 +80,9 @@ class LocalObjectStore:
         if not candidate.is_file():
             raise FileNotFoundError(relative_path)
         return candidate.read_bytes()
+
+    def delete(self, relative_path: str) -> None:
+        candidate = (self.root / relative_path).resolve()
+        if not candidate.is_relative_to(self.root):
+            raise ValueError("object path escapes the configured storage root")
+        candidate.unlink(missing_ok=True)
