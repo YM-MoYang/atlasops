@@ -1,9 +1,12 @@
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from atlasops.api.jobs import router as jobs_router
 from atlasops.api.qa import router as qa_router
 from atlasops.api.retrieval import router as retrieval_router
 from atlasops.api.uploads import router as upload_router
+from atlasops.web import STATIC_DIR
+from atlasops.web import router as web_router
 
 app = FastAPI(
     title="AtlasOps API",
@@ -14,6 +17,8 @@ app.include_router(upload_router)
 app.include_router(jobs_router)
 app.include_router(retrieval_router)
 app.include_router(qa_router)
+app.include_router(web_router)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.get("/health")

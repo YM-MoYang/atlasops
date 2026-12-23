@@ -38,6 +38,21 @@ POST /api/v1/qa/answer
       "evidence_end": 55
     }
   ],
+  "evidence": [
+    {
+      "source_id": "S1",
+      "chunk_id": "rev:child",
+      "parent_chunk_id": "rev:parent",
+      "logical_document_id": "payment-runbook",
+      "revision_id": "rev",
+      "score": 0.92,
+      "text": "供本轮生成和引用校验使用的证据文本",
+      "page_start": 2,
+      "page_end": 3,
+      "heading_path": ["Runbook", "Rollback"],
+      "cited": true
+    }
+  ],
   "model": "extractive-fallback",
   "validation_errors": []
 }
@@ -122,6 +137,10 @@ ATLASOPS_LLM_TIMEOUT_SECONDS=60
 
 适配器还会剥离 Markdown JSON code fence，并拒绝非对象 JSON、空答案或无引用结果。
 
+## UI 证据侧栏
+
+`evidence[]` 只包含本轮实际进入证据上下文的文档块，不会泄露未被检索授权的内容。前端可以用 `source_id` 把回答引用与证据卡关联，并用 `cited` 区分已引用和仅召回证据，具体交互见 `ui.md`。
+
 ## 拒答规则
 
 以下情况返回 `status=insufficient_evidence`：
@@ -137,5 +156,6 @@ ATLASOPS_LLM_TIMEOUT_SECONDS=60
 - Extractive fallback 不做自然语言综合。
 - Day 9 已完成版本、页码、chunk、parent、精确 quote span 和词法支持度校验，见 `citation-validation.md`。
 - OpenAI-compatible 适配器的生产网络调用使用 mock 测试，尚未连接真实模型服务。
-- 暂无多轮对话、查询改写和流式输出。
+- 本问答端点保持单轮；多轮查询改写与多跳检索由 `/api/v1/retrieval/conversation/search` 独立提供。
+- 暂无流式输出。
 

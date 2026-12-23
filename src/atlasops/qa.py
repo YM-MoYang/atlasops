@@ -11,6 +11,21 @@ from atlasops.retrieval import DenseRetrievalService, RetrievedChunk
 
 
 @dataclass(frozen=True)
+class AnswerEvidence:
+    source_id: str
+    chunk_id: str
+    parent_chunk_id: str | None
+    logical_document_id: str
+    revision_id: str
+    score: float
+    text: str
+    page_start: int | None
+    page_end: int | None
+    heading_path: tuple[str, ...]
+    cited: bool
+
+
+@dataclass(frozen=True)
 class AnswerResult:
     question: str
     answer: str
@@ -19,6 +34,7 @@ class AnswerResult:
     model: str | None
     validation_errors: tuple[str, ...] = ()
     retrieved_revision_ids: tuple[str, ...] = ()
+    evidence: tuple[AnswerEvidence, ...] = ()
 
 
 class GroundedQAService:
@@ -91,7 +107,15 @@ class GroundedQAService:
                 model=None,
                 validation_errors=validation.errors,
                 retrieved_revision_ids=retrieved_revision_ids,
+                evidence=self._answer_evidence(
+                    evidence_by_source,
+                    hit_by_source,
+                    cited_source_ids=frozenset(),
+                ),
             )
+        cited_source_ids = frozenset(
+            citation.source_id for citation in validation.citations
+        )
         return AnswerResult(
             question=normalized_question,
             answer=generated.answer,
@@ -99,6 +123,11 @@ class GroundedQAService:
             citations=validation.citations,
             model=generated.model,
             retrieved_revision_ids=retrieved_revision_ids,
+            evidence=self._answer_evidence(
+                evidence_by_source,
+                hit_by_source,
+                cited_source_ids=cited_source_ids,
+            ),
         )
 
     def _build_evidence(
@@ -124,6 +153,33 @@ class GroundedQAService:
             )
             remaining -= len(text)
         return tuple(passages)
+
+    @staticmethod
+    def _answer_evidence(
+        evidence_by_source: dict[str, EvidencePassage],
+        hit_by_source: dict[str, RetrievedChunk],
+        *,
+        cited_source_ids: frozenset[str],
+    ) -> tuple[AnswerEvidence, ...]:
+        items: list[AnswerEvidence] = []
+        for source_id, passage in evidence_by_source.items():
+            hit = hit_by_source[source_id]
+            items.append(
+                AnswerEvidence(
+                    source_id=source_id,
+                    chunk_id=hit.chunk_id,
+                    parent_chunk_id=hit.parent_chunk_id,
+                    logical_document_id=hit.logical_document_id,
+                    revision_id=hit.revision_id,
+                    score=hit.score,
+                    text=passage.text,
+                    page_start=hit.page_start,
+                    page_end=hit.page_end,
+                    heading_path=hit.heading_path,
+                    cited=source_id in cited_source_ids,
+                )
+            )
+        return tuple(items)
 
     @staticmethod
     def _insufficient(

@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from atlasops.main import app
+
+
+def test_root_and_ui_serve_application_shell() -> None:
+    client = TestClient(app)
+
+    root = client.get("/")
+    alias = client.get("/ui")
+
+    assert root.status_code == 200
+    assert alias.status_code == 200
+    assert "text/html" in root.headers["content-type"]
+    assert "AtlasOps · Enterprise RAG" in root.text
+    assert 'id="chatView"' in root.text
+    assert 'id="evidenceList"' in root.text
+    assert 'id="uploadForm"' in root.text
+    assert 'src="/static/app.js"' in root.text
+    assert 'src="/static/upload.js"' in root.text
+    assert alias.text == root.text
+
+
+def test_static_assets_are_local_and_wire_required_endpoints() -> None:
+    client = TestClient(app)
+
+    css = client.get("/static/styles.css")
+    javascript = client.get("/static/app.js")
+    upload_javascript = client.get("/static/upload.js")
+
+    assert css.status_code == 200
+    assert "text/css" in css.headers["content-type"]
+    assert ".evidence-card" in css.text
+    assert javascript.status_code == 200
+    assert "javascript" in javascript.headers["content-type"]
+    assert "/api/v1/qa/answer" in javascript.text
+    assert "focusEvidence" in javascript.text
+    assert "https://" not in javascript.text
+    assert upload_javascript.status_code == 200
+    assert "javascript" in upload_javascript.headers["content-type"]
+    assert "/api/v1/documents/uploads" in upload_javascript.text
+    assert "/api/v1/ingestion-jobs/" in upload_javascript.text
+    assert "https://" not in upload_javascript.text

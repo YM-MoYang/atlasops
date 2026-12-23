@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="AtlasOps 多租户企业 RAG 知识库：带引用的问答、证据侧栏和文档上传。"
+    />
+    <title>AtlasOps · Enterprise RAG</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+    <script src="/static/upload.js" defer></script>
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="AtlasOps 首页">
+          <span class="brand-mark" aria-hidden="true">A</span>
+          <span>
+            <strong>AtlasOps</strong>
+            <small>Enterprise RAG Knowledge Base</small>
+          </span>
+        </a>
+
+        <div class="identity-bar" aria-label="开发身份设置">
+          <label class="identity-preset">
+            <span>身份预设</span>
+            <select id="identityPreset">
+              <option value="tenant-acme|acme-ops-1|all,ops,payments">Acme · Operations</option>
+              <option value="tenant-acme|acme-security-1|all,ops,security">Acme · Security</option>
+              <option value="tenant-acme|acme-sales-1|all,sales">Acme · Sales</option>
+              <option value="tenant-globex|globex-platform-1|all,platform">Globex · Platform</option>
+              <option value="tenant-globex|globex-security-1|all,security">Globex · Security</option>
+              <option value="tenant-globex|globex-finance-1|all,finance">Globex · Finance</option>
+              <option value="custom">自定义</option>
+            </select>
+          </label>
+          <label>
+            <span>Tenant</span>
+            <input id="tenantId" value="tenant-acme" autocomplete="off" />
+          </label>
+          <label>
+            <span>User</span>
+            <input id="userId" value="acme-ops-1" autocomplete="off" />
+          </label>
+          <label class="groups-field">
+            <span>Groups</span>
+            <input id="userGroups" value="all,ops,payments" autocomplete="off" />
+          </label>
+        </div>
+
+        <div class="connection-chip" id="connectionChip" title="后端连接状态">
+          <i></i><span>检查连接</span>
+        </div>
+      </header>
+
+      <div class="app-body">
+        <aside class="rail" aria-label="主导航">
+          <nav>
+            <button class="nav-item is-active" data-view="chat" type="button">
+              <span class="nav-icon">◈</span>
+              <span>知识问答</span>
+            </button>
+            <button class="nav-item" data-view="upload" type="button">
+              <span class="nav-icon">↥</span>
+              <span>文档上传</span>
+            </button>
+          </nav>
+          <div class="rail-note">
+            <span class="eyebrow">LOCAL-FIRST</span>
+            <p>检索结果先通过租户、ACL 与版本校验，再进入证据上下文。</p>
+          </div>
+        </aside>
+
+        <main class="workspace">
+          <section class="view is-active" id="chatView" aria-labelledby="chatTitle">
+            <div class="chat-layout">
+              <section class="chat-panel">
+                <header class="panel-header">
+                  <div>
+                    <span class="eyebrow">GROUNDED QA</span>
+                    <h1 id="chatTitle">企业知识问答</h1>
+                    <p>回答仅基于当前身份可访问的文档证据。</p>
+                  </div>
+                  <button class="ghost-button" id="clearChat" type="button">清空对话</button>
+                </header>
+
+                <div class="messages" id="messages" aria-live="polite">
+                  <article class="message assistant welcome-message">
+                    <div class="avatar">A</div>
+                    <div class="message-body">
+                      <div class="message-meta"><strong>AtlasOps</strong><span>Grounded assistant</span></div>
+                      <p>你好，我可以检索当前租户下的制度、手册和运维文档，并返回可验证的引用。</p>
+                      <div class="prompt-grid">
+                        <button type="button" class="prompt-card" data-question="How long are Acme production backups retained?">
+                          Acme 备份保留多久？
+                        </button>
+                        <button type="button" class="prompt-card" data-question="What priority should be assigned when the Payment API has sustained 502 errors?">
+                          Payment API 502 应定级为什么？
+                        </button>
+                        <button type="button" class="prompt-card" data-question="What is the current Acme production token rotation interval?">
+                          当前 token 轮换周期是多少？
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                </div>
+
+                <form class="composer" id="qaForm">
+                  <label class="sr-only" for="questionInput">输入问题</label>
+                  <textarea
+                    id="questionInput"
+                    rows="2"
+                    placeholder="输入问题，Enter 发送，Shift + Enter 换行…"
+                    maxlength="2000"
+                    required
+                  ></textarea>
+                  <div class="composer-actions">
+                    <label class="top-k-control">
+                      <span>检索数量</span>
+                      <select id="topK">
+                        <option value="3">Top 3</option>
+                        <option value="5" selected>Top 5</option>
+                        <option value="8">Top 8</option>
+                      </select>
+                    </label>
+                    <button class="primary-button" id="askButton" type="submit">
+                      <span>发送</span><span aria-hidden="true">↗</span>
+                    </button>
+                  </div>
+                </form>
+              </section>
+
+              <aside class="evidence-panel" aria-labelledby="evidenceTitle">
+                <header class="evidence-header">
+                  <div>
+                    <span class="eyebrow">TRACE</span>
+                    <h2 id="evidenceTitle">证据侧栏</h2>
+                  </div>
+                  <span class="count-badge" id="evidenceCount">0</span>
+                </header>
+                <div class="evidence-empty" id="evidenceEmpty">
+                  <div class="empty-glyph" aria-hidden="true">⌁</div>
+                  <strong>等待检索证据</strong>
+                  <p>提问后，点击回答中的引用编号可定位到对应证据与原文片段。</p>
+                </div>
+                <div class="evidence-list" id="evidenceList"></div>
+              </aside>
+            </div>
+          </section>
+
+          <section class="view" id="uploadView" aria-labelledby="uploadTitle">
+            <div class="upload-layout">
+              <section class="upload-card">
+                <header class="panel-header">
+                  <div>
+                    <span class="eyebrow">INGESTION</span>
+                    <h1 id="uploadTitle">上传企业文档</h1>
+                    <p>支持 Markdown、TXT 和带文本层的 PDF；上传后进入异步摄取队列。</p>
+                  </div>
+                </header>
+
+                <form id="uploadForm" class="upload-form">
+                  <label class="dropzone" id="dropzone" for="documentFile">
+                    <span class="dropzone-icon" aria-hidden="true">↥</span>
+                    <strong id="fileLabel">选择或拖入文档</strong>
+                    <small>Markdown · TXT · PDF</small>
+                    <input id="documentFile" name="file" type="file" accept=".md,.markdown,.txt,.pdf" required />
+                  </label>
+                  <div class="form-grid">
+                    <label>
+                      <span>逻辑文档 ID</span>
+                      <input id="logicalDocumentId" name="logical_document_id" placeholder="payment-runbook" required />
+                    </label>
+                    <label>
+                      <span>文档标题</span>
+                      <input id="documentTitle" name="title" placeholder="Payment API 502 Playbook" required />
+                    </label>
+                    <label class="full-width">
+                      <span>ACL 访问组</span>
+                      <input id="aclGroups" name="acl_groups" value="all,ops" placeholder="all,ops,payments" required />
+                    </label>
+                  </div>
+                  <button class="primary-button upload-submit" id="uploadButton" type="submit">
+                    上传并开始摄取
+                  </button>
+                </form>
+              </section>
+
+              <section class="upload-status-card" aria-live="polite">
+                <header>
+                  <span class="eyebrow">PIPELINE</span>
+                  <h2>摄取状态</h2>
+                </header>
+                <div class="status-placeholder" id="uploadPlaceholder">
+                  <div class="empty-glyph" aria-hidden="true">⇄</div>
+                  <strong>尚未上传文档</strong>
+                  <p>上传响应会显示 revision、去重结果、切分数量以及后台任务状态。</p>
+                </div>
+                <div id="uploadResult" class="upload-result" hidden></div>
+              </section>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

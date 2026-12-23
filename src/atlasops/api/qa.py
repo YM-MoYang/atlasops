@@ -11,7 +11,7 @@ from atlasops.access import UserContext
 from atlasops.api.auth import get_user_context
 from atlasops.api.dependencies import get_qa_service
 from atlasops.citations import ValidatedCitation
-from atlasops.qa import GroundedQAService
+from atlasops.qa import AnswerEvidence, GroundedQAService
 
 router = APIRouter(prefix="/api/v1/qa", tags=["qa"])
 
@@ -36,11 +36,26 @@ class CitationResponse(BaseModel):
     evidence_end: int
 
 
+class EvidenceResponse(BaseModel):
+    source_id: str
+    chunk_id: str
+    parent_chunk_id: str | None
+    logical_document_id: str
+    revision_id: str
+    score: float
+    text: str
+    page_start: int | None
+    page_end: int | None
+    heading_path: list[str]
+    cited: bool
+
+
 class AnswerResponse(BaseModel):
     question: str
     answer: str
     status: str
     citations: list[CitationResponse]
+    evidence: list[EvidenceResponse]
     model: str | None
     validation_errors: list[str]
 
@@ -59,6 +74,22 @@ def _citation_response(citation: ValidatedCitation) -> CitationResponse:
         evidence_field=citation.evidence_field,
         evidence_start=citation.evidence_start,
         evidence_end=citation.evidence_end,
+    )
+
+
+def _evidence_response(evidence: AnswerEvidence) -> EvidenceResponse:
+    return EvidenceResponse(
+        source_id=evidence.source_id,
+        chunk_id=evidence.chunk_id,
+        parent_chunk_id=evidence.parent_chunk_id,
+        logical_document_id=evidence.logical_document_id,
+        revision_id=evidence.revision_id,
+        score=evidence.score,
+        text=evidence.text,
+        page_start=evidence.page_start,
+        page_end=evidence.page_end,
+        heading_path=list(evidence.heading_path),
+        cited=evidence.cited,
     )
 
 
@@ -83,6 +114,10 @@ def answer_question(
         citations=[
             _citation_response(citation)
             for citation in result.citations
+        ],
+        evidence=[
+            _evidence_response(evidence)
+            for evidence in result.evidence
         ],
         model=result.model,
         validation_errors=list(result.validation_errors),

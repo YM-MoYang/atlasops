@@ -110,6 +110,10 @@ def test_qa_returns_answer_and_structured_citation() -> None:
     assert citation.evidence_field == "parent"
     assert citation.evidence_start > 0
     assert result.validation_errors == ()
+    assert len(result.evidence) == 1
+    assert result.evidence[0].source_id == "S1"
+    assert result.evidence[0].cited is True
+    assert result.evidence[0].text == HIT.parent_text
 
 
 def test_qa_refuses_without_retrieval_evidence() -> None:
@@ -202,5 +206,8 @@ def test_qa_api_returns_answer_and_citations() -> None:
     assert payload["citations"][0]["evidence_end"] > payload["citations"][0][
         "evidence_start"
     ]
+    assert payload["evidence"][0]["source_id"] == "S1"
+    assert payload["evidence"][0]["cited"] is True
+    assert payload["evidence"][0]["revision_id"] == "rev"
     assert payload["validation_errors"] == []
 
