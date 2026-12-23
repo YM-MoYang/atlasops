@@ -1,63 +1,162 @@
 # AtlasOps
 
-AtlasOps 是一个面向研发运维团队的多租户企业 RAG 知识库。项目以可复刻、可评测和可审计为目标，覆盖文档摄取、租户权限、混合检索、引用溯源和离线评测。
+> 多租户、可引用溯源、可评测、可审计的企业 RAG 知识库 · **v1.0.0**
 
-## 当前阶段
+AtlasOps 是一个可完整复刻的研发运维 RAG 项目：覆盖文档上传与生命周期管理、租户和 ACL 隔离、Dense + BM25 混合检索、Cross-Encoder 重排、确定性多跳/多轮检索、证据融合、引用校验、SSE Trace、Web UI 和 150 题离线评测。
 
-- 项目状态：真实本地 Embedding、Hybrid RAG、CrossEncoder 与 100 题评测已就绪
-- 架构设计：[系统架构](docs/architecture.md)
-- 权限设计：[租户与文档访问控制](docs/access-control.md)
-- 数据模型：[数据库模型](docs/database-model.md)
-- 上传接口：[文档上传与基础解析](docs/upload-api.md)
-- 向量索引：[Dense 索引设计](docs/dense-index.md)
-- 安全检索：[安全 Dense 检索](docs/retrieval-api.md)
-- 稀疏检索：[BM25 Sparse 检索](docs/sparse-retrieval.md)
-- 混合检索：[Dense/Sparse Hybrid RRF](docs/hybrid-rrf.md)
-- 重排阈值：[Cross-Encoder 重排与阈值对照](docs/reranking.md)
-- 有证据问答：[有证据约束的问答 API](docs/qa-api.md)
-- 引用校验：[引用契约与校验](docs/citation-validation.md)
-- 评测基线：[端到端评测基线](docs/evaluation-baseline.md)
-- 首周验收：[首周安全与数据基础报告](docs/week1-report.md)
-- 第二周验收：[真实模型与 100 题消融报告](docs/week2-report.md)
-- 逐文件导读：[项目正向导读](docs/project-walkthrough.md)
+项目刻意不包含自主 Agent、工具循环或无人确认的外部写操作。重点是把“权限、版本、证据、引用和评测”做完整。
 
-## 快速启动
+![AtlasOps v1.0.0 系统架构](docs/architecture.svg)
+
+## 核心能力
+
+| 模块 | 已实现能力 |
+|---|---|
+| 文档摄取 | Markdown / TXT / 文本型 PDF、SHA-256 去重、对象存储、父子块、异步任务与失败重试 |
+| 多租户安全 | tenant、用户组、文档 ACL、current revision、有效期、数据库二次复核、fail-closed |
+| 生命周期 | 增量版本发布、旧任务防覆盖、管理员删除、历史版本回切、DB/Qdrant/对象同步 |
+| 检索 | bge-m3 Dense、BM25 Sparse、Weighted RRF、bge-reranker-base Cross-Encoder |
+| 多跳与多轮 | 规则查询拆解、多路召回、chunk 去重、证据分组、代词/省略问法解析 |
+| 可信回答 | evidence-only prompt、结构化引用、精确 quote span 校验、无证据拒答 |
+| Web 产品 | 聊天、证据侧栏、引用跳转与原文高亮、文档上传、摄取状态与重试 |
+| 可观测性 | SSE 阶段事件、retrieval/evidence/generation/validation 耗时、摄取 duration_ms |
+| 评测 | 150 题、Recall/nDCG/MRR、完整证据覆盖、拒答、ACL/旧版本泄露、p50/p95、成本统计 |
+
+## 最终评测结果
+
+真实本地 `BAAI/bge-m3` + `BAAI/bge-reranker-base`，150 题（119 可回答、31 无答案/权限题），`top_k=5`：
+
+| 模式 | Recall@5 | nDCG@5 | MRR | 完整证据覆盖 | 无答案拒答 | 权限拒答 | Leak |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Hybrid + Rerank | 0.8950 | 0.9009 | 0.9244 | 0.8655 | 1.000 | 1.000 | 0 |
+| MultiHop | 0.8992 | 0.9035 | 0.9286 | 0.8655 | 1.000 | 1.000 | 0 |
+| **Conversation + MultiHop** | **0.9244** | **0.9287** | **0.9538** | **0.8908** | **1.000** | **1.000** | **0** |
+
+最终模式 p50 `52.96 ms`、p95 `205.52 ms`，外部 API 成本 `$0`。完整指标、成本和 13 道错误分析见 [150 题最终评测报告](docs/final-evaluation.md)。
+
+## 快速验证
+
+要求 Python 3.12 和 [uv](https://docs.astral.sh/uv/)。
 
 ```powershell
 uv sync
-uv run uvicorn atlasops.main:app --reload
-```
-
-打开 `http://127.0.0.1:8000/docs` 查看 API 文档，或访问 `/health` 检查服务。
-
-## 项目数据
-
-仓库包含一套原创、虚构的双租户种子数据，用于验证租户隔离、文档版本、表格问答、无答案拒答和评测证据引用。
-
-- 2 个租户、6 个测试用户。
-- 10 个文档版本，包含当前版本和历史版本。
-- 100 道评测题，覆盖单跳、多跳、表格、版本、无答案和权限场景。
-- 数据来源、版本关系和限制见 [数据卡](docs/data-card.md)。
-- 题型修正与证据校验细节见 [数据质量专项](docs/data-quality-review.md)。
-
-```powershell
-uv run pytest tests/test_seed.py -q
+uv run pytest
+uv run ruff check .
 uv run python -m atlasops.seed
 ```
 
-## 项目路线图
+运行 150 题轻量离线基线，不需要数据库、GPU 或模型下载：
 
-- 文档摄取、版本管理和租户 ACL。
-- Dense/BM25 混合检索与 Cross-Encoder 重排。
-- 段落级引用、无答案拒答和多跳问题拆解。
-- 150 题离线评测、检索质量分析和错误切片。
-- 最小可用问答界面、检索 Trace 和发布文档。
+```powershell
+uv run python -m atlasops.final_evaluation `
+  --retriever all `
+  --embedding-mode feature_hash
+```
 
-## 设计原则
+当前仓库验证结果：
 
-- 权限条件参与检索，不在生成后补救。
-- 引用必须能够回到具体文档版本、页码和段落。
-- 回答必须基于检索证据，无证据时拒答并提示缺少的信息。
-- 每个性能优化都要有基线、指标和失败切片。
-- 第三方项目和模型必须保留许可证与署名，不冒充原创。
+- `110 passed`
+- Ruff 无错误
+- 150 题最终模式 Recall@5 `0.9244`
+- Forbidden Leak `0`、Stale Revision Leak `0`
+- 外部 API 成本 `$0`
+
+## 真实本地模型
+
+安装可选 ML 依赖并同步 PyTorch CUDA 索引：
+
+```powershell
+uv sync --extra ml
+```
+
+实测环境为 RTX 4060 Laptop 8GB、PyTorch `2.14.1+cu130`、CUDA `13.0`、Transformers `5.27.1`、Sentence Transformers `6.3.0`。
+
+```powershell
+$env:HF_HOME='D:\AtlasOps\local\hf-cache'
+$env:HF_HUB_OFFLINE='1'
+$env:TRANSFORMERS_OFFLINE='1'
+uv run python -m atlasops.final_evaluation `
+  --retriever all `
+  --embedding-mode sentence_transformers `
+  --gpu-hourly-rate-usd 0.40
+```
+
+模型缓存位于被 Git 忽略的 `local/hf-cache`，不会上传 GitHub。
+
+## 启动 Web 与 API
+
+```powershell
+Copy-Item .env.example .env
+uv run alembic upgrade head
+uv run uvicorn atlasops.main:app --reload
+```
+
+- UI：`http://127.0.0.1:8000/`
+- OpenAPI：`http://127.0.0.1:8000/docs`
+- 健康检查：`http://127.0.0.1:8000/health`
+- SSE：`POST /api/v1/qa/stream`
+
+完整问答与上传链路读取 `.env` 中的 PostgreSQL 和 Qdrant 地址。Web 静态页面在任何环境都可直接打开；普通问答前需要确认数据库、Qdrant 与种子文档已准备好。
+
+## 演示材料
+
+- 演示视频：[docs/demo.webm](docs/demo.webm)
+- 演示脚本与旁白：[docs/demo-script.md](docs/demo-script.md)
+- 界面说明：[docs/ui.md](docs/ui.md)
+- 干净克隆步骤：[docs/clean-clone.md](docs/clean-clone.md)
+
+## 项目结构
+
+```text
+src/atlasops/
+  api/            FastAPI 上传、任务、检索、QA、SSE 路由
+  static/         无外部 CDN 的 HTML/CSS/JS UI
+  embedding.py    FeatureHash 与 SentenceTransformer 适配器
+  dense_index.py  Qdrant 批量索引、替换与删除
+  sparse.py       Tenant/ACL-aware BM25
+  hybrid.py       Weighted RRF
+  reranking.py    Lexical fallback 与 CrossEncoder
+  query_planning.py / multihop.py / conversation.py
+  qa.py / citations.py / generation.py
+  lifecycle.py    删除、历史版本激活与一致性
+  evaluation.py / multihop_evaluation.py / final_evaluation.py
+data/seed/        双租户虚构语料、100+20+30 题
+docs/             架构、数据卡、接口、安全与实验报告
+tests/            单元、集成、安全、UI 与评测测试
+```
+
+## 关键设计
+
+- **ACL 前置过滤**：tenant、group、current revision、有效期进入 Qdrant/BM25 过滤，而非生成后补救。
+- **版本安全**：Qdrant 和检索结果都做 current revision 数据库复核；旧摄取任务不会覆盖新版本。
+- **引用闭环**：答案只能使用本轮证据；source、revision、chunk、页码、quote 与 span 必须匹配原文。
+- **提示注入防护**：证据是 XML 转义后的不可信数据，不能伪造 system 指令；不合规引用整条拒绝。
+- **可观测与评测**：每次查询都有阶段耗时；所有检索/安全/多跳改动都由固定数据集和自动测试验证。
+
+## 文档导航
+
+- 架构：[architecture.md](docs/architecture.md)
+- 权限：[access-control.md](docs/access-control.md)
+- 上传与生命周期：[upload-api.md](docs/upload-api.md)、[security-consistency.md](docs/security-consistency.md)
+- 检索：[dense-index.md](docs/dense-index.md)、[sparse-retrieval.md](docs/sparse-retrieval.md)、[hybrid-rrf.md](docs/hybrid-rrf.md)、[reranking.md](docs/reranking.md)
+- 多跳与多轮：[multihop-retrieval.md](docs/multihop-retrieval.md)、[multihop-evaluation.md](docs/multihop-evaluation.md)
+- 问答与引用：[qa-api.md](docs/qa-api.md)、[citation-validation.md](docs/citation-validation.md)
+- 流式与 Trace：[streaming-trace.md](docs/streaming-trace.md)
+- 最终评测：[final-evaluation.md](docs/final-evaluation.md)
+- 数据卡：[data-card.md](docs/data-card.md)
+- 逐文件导读：[project-walkthrough.md](docs/project-walkthrough.md)
+
+## 当前边界
+
+- 数据集是原创虚构的小型企业语料，不代表通用领域 benchmark。
+- 生成适配器当前默认使用 extractive fallback；可切换 OpenAI-compatible LLM，但本地尚未接入真实生成 LLM。
+- Qdrant 默认测试使用 local/in-memory 模式；生产 PostgreSQL、Qdrant Server 和对象存储部署需进一步压测。
+- 不包含 OCR、多 Agent、自主工具调用、外部工单写入、Kubernetes 或微服务拆分。
+- 成本统计使用端到端墙钟时间作为 GPU 成本代理，不等同于功耗计费或云厂商账单。
+
+## 版本
+
+当前版本：`1.0.0`
+
+发布说明：[CHANGELOG.md](CHANGELOG.md)
 

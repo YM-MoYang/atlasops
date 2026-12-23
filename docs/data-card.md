@@ -55,7 +55,7 @@ All corpus files are original fictional content written for this project. They c
 - The corpus is deliberately small and is not a general-domain benchmark.
 - The documents do not cover OCR or scanned PDFs.
 - Expected answers are evaluation references, not claims about real companies.
-- The tests validate data contracts and ACL semantics, not retrieval quality yet.
+- Final quality is measured on 150 questions; the 100-question core split remains locked for comparability.
 
 ## Validation
 

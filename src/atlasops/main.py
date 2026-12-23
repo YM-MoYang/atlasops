@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from atlasops import __version__
 from atlasops.api.jobs import router as jobs_router
 from atlasops.api.qa import router as qa_router
 from atlasops.api.retrieval import router as retrieval_router
@@ -11,7 +12,7 @@ from atlasops.web import router as web_router
 app = FastAPI(
     title="AtlasOps API",
     description="Multi-tenant enterprise RAG knowledge base.",
-    version="0.1.0",
+    version=__version__,
 )
 app.include_router(upload_router)
 app.include_router(jobs_router)

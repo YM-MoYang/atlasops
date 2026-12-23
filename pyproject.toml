@@ -1,6 +1,6 @@
 [project]
 name = "atlasops"
-version = "0.1.0"
+version = "1.0.0"
 description = "Multi-tenant enterprise RAG knowledge base with cited answers"
 readme = "README.md"
 requires-python = ">=3.12"
