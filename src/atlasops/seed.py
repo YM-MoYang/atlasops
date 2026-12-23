@@ -206,6 +206,8 @@ def load_seed_pack(root: Path | None = None) -> SeedPack:
 def load_supplemental_questions(
     seed: SeedPack,
     filename: str = "multihop_questions.jsonl",
+    *,
+    existing_ids: set[str] | None = None,
 ) -> tuple[EvalQuestion, ...]:
     path = (seed.root / filename).resolve()
     if not path.is_relative_to(seed.root) or not path.is_file():
@@ -214,7 +216,10 @@ def load_supplemental_questions(
     _validate_questions(
         seed,
         questions,
-        existing_ids={question.question_id for question in seed.questions},
+        existing_ids={
+            question.question_id for question in seed.questions
+        }
+        | set(existing_ids or ()),
     )
     return questions
 

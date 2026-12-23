@@ -10,7 +10,10 @@ The seed pack provides a small, deterministic corpus for developing and evaluati
 - 6 test users with different access groups.
 - 10 document revisions across 9 logical documents.
 - 10 Markdown corpus files.
-- 100 evaluation questions.
+- 100 locked core evaluation questions.
+- 20 supplemental multi-turn/conflict questions.
+- 30 final extension questions.
+- 150 final evaluation questions in total.
 
 The document manifest is `data/seed/documents.jsonl`; the evaluation set is `data/seed/questions.jsonl`.
 
@@ -40,6 +43,8 @@ Gold evidence may only reference current revisions.
 | Total | 100 |
 
 Every multi-hop question references at least two documents. Every permission question has forbidden evidence that the requesting user must not access.
+
+The final 150-question union is composed by `atlasops.final_evaluation`; the locked 69/31 split still applies only to the original 100-question core file. Final composition and results are documented in `final-evaluation.md`.
 
 ## Provenance and License
 
