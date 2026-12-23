@@ -223,6 +223,7 @@ def test_worker_creates_parent_child_chunks_and_job_tracking(
     assert response.status_code == 200
     assert response.json()["status"] == "succeeded"
     assert response.json()["attempts"] == 1
+    assert response.json()["duration_ms"] >= 0
 
     duplicate_status, duplicate = upload_markdown(client, content)
     assert duplicate_status == 200
@@ -265,5 +266,6 @@ def test_failed_job_can_be_retried(
     assert retry_response.json()["status"] == "queued"
     assert retry_response.json()["attempts"] == 1
     assert retry_response.json()["error_message"] is None
+    assert retry_response.json()["duration_ms"] is None
     assert dispatcher.job_ids == [job_id, job_id]
 

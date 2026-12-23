@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -33,6 +33,23 @@ class JobResponse(BaseModel):
     error_message: str | None
     started_at: datetime | None
     completed_at: datetime | None
+    duration_ms: float | None
+
+
+def _duration_ms(job) -> float | None:
+    if job.started_at is None or job.completed_at is None:
+        return None
+    started = (
+        job.started_at.replace(tzinfo=UTC)
+        if job.started_at.tzinfo is None
+        else job.started_at.astimezone(UTC)
+    )
+    completed = (
+        job.completed_at.replace(tzinfo=UTC)
+        if job.completed_at.tzinfo is None
+        else job.completed_at.astimezone(UTC)
+    )
+    return round(max(0.0, (completed - started).total_seconds() * 1000), 3)
 
 
 def _response(job_id: str, session: Session, context: UserContext) -> JobResponse:
@@ -46,6 +63,7 @@ def _response(job_id: str, session: Session, context: UserContext) -> JobRespons
         error_message=job.error_message,
         started_at=job.started_at,
         completed_at=job.completed_at,
+        duration_ms=_duration_ms(job),
     )
 
 

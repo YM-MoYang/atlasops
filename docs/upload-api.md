@@ -133,6 +133,8 @@ queued -> running -> succeeded
 
 `GET /api/v1/ingestion-jobs/{job_id}` 返回状态、attempts、错误和起止时间。错误任务只能重试，成功任务重复 retry 返回 409。
 
+任务响应同时包含 `duration_ms`：worker 已开始且已结束时返回毫秒耗时，queued、running 或 retry 后尚未执行时为 `null`。失败原因由 `error_message` 返回，上传 UI 会显示并提供重试入口。
+
 ## 当前限制
 
 - FastAPI BackgroundTasks 是开发期调度器，不是持久任务队列。

@@ -4,6 +4,7 @@
 
 ```text
 POST /api/v1/qa/answer
+POST /api/v1/qa/stream
 ```
 
 请求：
@@ -51,6 +52,14 @@ POST /api/v1/qa/answer
       "page_end": 3,
       "heading_path": ["Runbook", "Rollback"],
       "cited": true
+    }
+  ],
+  "trace": [
+    {
+      "stage": "retrieval",
+      "status": "ok",
+      "duration_ms": 12.4,
+      "details": {"top_k": 5, "hits": 3, "revisions": 3}
     }
   ],
   "model": "extractive-fallback",
@@ -140,6 +149,10 @@ ATLASOPS_LLM_TIMEOUT_SECONDS=60
 ## UI 证据侧栏
 
 `evidence[]` 只包含本轮实际进入证据上下文的文档块，不会泄露未被检索授权的内容。前端可以用 `source_id` 把回答引用与证据卡关联，并用 `cited` 区分已引用和仅召回证据，具体交互见 `ui.md`。
+
+## 流式与 Trace
+
+`/api/v1/qa/stream` 使用 SSE 依次返回 `trace`、`token`、`answer` 和 `done` 事件。`/answer` 的 `trace[]` 与非流式调用完全共享阶段模型，具体字段和边界见 `streaming-trace.md`。
 
 ## 拒答规则
 

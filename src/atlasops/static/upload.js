@@ -89,7 +89,7 @@
         </div>
         ${upload.deduplicated ? '<div class="job-detail">SHA-256 去重命中：复用已有 revision 与摄取任务。</div>' : ""}
         ${stepHtml(status)}
-        <div class="job-detail">状态：<strong>${escapeHtml(status)}</strong>${job ? ` · attempts ${job.attempts}` : ""}</div>
+        <div class="job-detail">状态：<strong>${escapeHtml(status)}</strong>${job ? ` · attempts ${job.attempts}${job.duration_ms != null ? ` · ${job.duration_ms} ms` : ""}` : ""}</div>
         ${error}
         <div class="job-actions">
           ${status === "failed" && upload.job_id ? '<button class="ghost-button" id="retryJob" type="button">重试摄取</button>' : ""}

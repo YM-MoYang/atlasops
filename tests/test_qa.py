@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from fastapi.testclient import TestClient
 
 from atlasops.access import UserContext
@@ -114,6 +116,14 @@ def test_qa_returns_answer_and_structured_citation() -> None:
     assert result.evidence[0].source_id == "S1"
     assert result.evidence[0].cited is True
     assert result.evidence[0].text == HIT.parent_text
+    assert [span.stage for span in result.trace] == [
+        "retrieval",
+        "evidence_pack",
+        "generation",
+        "citation_validation",
+        "total",
+    ]
+    assert all(span.duration_ms >= 0 for span in result.trace)
 
 
 def test_qa_refuses_without_retrieval_evidence() -> None:
@@ -128,6 +138,7 @@ def test_qa_refuses_without_retrieval_evidence() -> None:
     assert result.model is None
     assert generator.evidence == ()
     assert result.validation_errors == ("no_retrieval_evidence",)
+    assert [span.stage for span in result.trace] == ["retrieval", "total"]
 
 
 def test_qa_rejects_citation_ids_not_in_evidence() -> None:
@@ -209,5 +220,96 @@ def test_qa_api_returns_answer_and_citations() -> None:
     assert payload["evidence"][0]["source_id"] == "S1"
     assert payload["evidence"][0]["cited"] is True
     assert payload["evidence"][0]["revision_id"] == "rev"
+    assert [span["stage"] for span in payload["trace"]] == [
+        "retrieval",
+        "evidence_pack",
+        "generation",
+        "citation_validation",
+        "total",
+    ]
     assert payload["validation_errors"] == []
+
+
+def _sse_events(body: str) -> list[tuple[str, dict[str, object]]]:
+    events: list[tuple[str, dict[str, object]]] = []
+    for block in body.strip().split("\n\n"):
+        lines = block.splitlines()
+        event = next(line[7:] for line in lines if line.startswith("event: "))
+        data = next(line[6:] for line in lines if line.startswith("data: "))
+        events.append((event, json.loads(data)))
+    return events
+
+
+def test_qa_sse_stream_emits_trace_tokens_and_final_answer() -> None:
+    service = GroundedQAService(
+        FakeRetrieval((HIT,)),
+        FakeGenerator(VALID_CITATIONS),
+    )
+    app.dependency_overrides[get_qa_service] = lambda: service
+    client = TestClient(app)
+    try:
+        response = client.post(
+            "/api/v1/qa/stream",
+            headers={
+                "X-Atlas-Tenant-Id": "tenant-a",
+                "X-Atlas-User-Id": "user-1",
+                "X-Atlas-Groups": "all,ops",
+            },
+            json={
+                "question": "How should payment be rolled back?",
+                "top_k": 3,
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = _sse_events(response.text)
+    names = [name for name, _ in events]
+    traces = [data for name, data in events if name == "trace"]
+    tokens = "".join(
+        str(data["text"])
+        for name, data in events
+        if name == "token"
+    )
+    answer = next(data for name, data in events if name == "answer")
+    done = next(data for name, data in events if name == "done")
+
+    assert [span["stage"] for span in traces] == [
+        "retrieval",
+        "evidence_pack",
+        "generation",
+        "citation_validation",
+    ]
+    assert names[-2:] == ["answer", "done"]
+    assert tokens == "Rollback the previous payment release."
+    assert answer["status"] == "answered"
+    assert answer["evidence"][0]["source_id"] == "S1"
+    assert answer["trace"][-1]["stage"] == "total"
+    assert done["status"] == "complete"
+    assert float(done["duration_ms"]) >= 0
+
+
+def test_qa_sse_rejects_blank_question_before_streaming() -> None:
+    service = GroundedQAService(
+        FakeRetrieval((HIT,)),
+        FakeGenerator(VALID_CITATIONS),
+    )
+    app.dependency_overrides[get_qa_service] = lambda: service
+    client = TestClient(app)
+    try:
+        response = client.post(
+            "/api/v1/qa/stream",
+            headers={
+                "X-Atlas-Tenant-Id": "tenant-a",
+                "X-Atlas-User-Id": "user-1",
+                "X-Atlas-Groups": "all,ops",
+            },
+            json={"question": "   ", "top_k": 3},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
 

@@ -199,6 +199,9 @@
     const details = answer.validation_errors?.length
       ? `<p class="evidence-meta">校验信息：${escapeHtml(answer.validation_errors.join(", "))}</p>`
       : "";
+    const trace = (answer.trace || [])
+      .map((span) => `${escapeHtml(span.stage)} ${Number(span.duration_ms).toFixed(1)}ms`)
+      .join(" · ");
     article.innerHTML = `
       <div class="avatar">A</div>
       <div class="message-body">
@@ -208,6 +211,7 @@
           ${answer.model ? `<span>${escapeHtml(answer.model)}</span>` : ""}
         </div>
         <p>${formatCitationText(answer.answer)}</p>
+        ${trace ? `<div class="trace-line">⏱ ${trace}</div>` : ""}
         ${details}
         ${citations ? `<div class="citation-row">${citations}</div>` : ""}
       </div>`;

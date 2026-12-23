@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
+import json
+import time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from atlasops.access import UserContext
 from atlasops.api.auth import get_user_context
 from atlasops.api.dependencies import get_qa_service
 from atlasops.citations import ValidatedCitation
-from atlasops.qa import AnswerEvidence, GroundedQAService
+from atlasops.qa import (
+    AnswerEvidence,
+    AnswerResult,
+    GroundedQAService,
+    TraceSpan,
+)
 
 router = APIRouter(prefix="/api/v1/qa", tags=["qa"])
 
@@ -50,12 +58,20 @@ class EvidenceResponse(BaseModel):
     cited: bool
 
 
+class TraceSpanResponse(BaseModel):
+    stage: str
+    status: str
+    duration_ms: float
+    details: dict[str, object]
+
+
 class AnswerResponse(BaseModel):
     question: str
     answer: str
     status: str
     citations: list[CitationResponse]
     evidence: list[EvidenceResponse]
+    trace: list[TraceSpanResponse]
     model: str | None
     validation_errors: list[str]
 
@@ -93,6 +109,34 @@ def _evidence_response(evidence: AnswerEvidence) -> EvidenceResponse:
     )
 
 
+def _trace_response(span: TraceSpan) -> TraceSpanResponse:
+    return TraceSpanResponse(
+        stage=span.stage,
+        status=span.status,
+        duration_ms=span.duration_ms,
+        details=span.details,
+    )
+
+
+def _answer_response(result: AnswerResult) -> AnswerResponse:
+    return AnswerResponse(
+        question=result.question,
+        answer=result.answer,
+        status=result.status,
+        citations=[
+            _citation_response(citation)
+            for citation in result.citations
+        ],
+        evidence=[
+            _evidence_response(evidence)
+            for evidence in result.evidence
+        ],
+        trace=[_trace_response(span) for span in result.trace],
+        model=result.model,
+        validation_errors=list(result.validation_errors),
+    )
+
+
 @router.post("/answer", response_model=AnswerResponse)
 def answer_question(
     request: QuestionRequest,
@@ -107,19 +151,100 @@ def answer_question(
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    return AnswerResponse(
-        question=result.question,
-        answer=result.answer,
-        status=result.status,
-        citations=[
-            _citation_response(citation)
-            for citation in result.citations
-        ],
-        evidence=[
-            _evidence_response(evidence)
-            for evidence in result.evidence
-        ],
-        model=result.model,
-        validation_errors=list(result.validation_errors),
+    return _answer_response(result)
+
+
+def _sse(event: str, payload: object) -> str:
+    data = json.dumps(
+        payload,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        default=str,
+    )
+    return f"event: {event}\ndata: {data}\n\n"
+
+
+def _answer_chunks(text: str, chunk_size: int = 32) -> list[str]:
+    return [
+        text[index : index + chunk_size]
+        for index in range(0, len(text), chunk_size)
+    ]
+
+
+def _stream_events(
+    service: GroundedQAService,
+    context: UserContext,
+    question: str,
+    top_k: int,
+):
+    started = time.perf_counter()
+    try:
+        for event in service.stream_answer(
+            context,
+            question,
+            top_k=top_k,
+        ):
+            if event.event == "trace" and event.span is not None:
+                yield _sse("trace", _trace_response(event.span).model_dump())
+                continue
+            if event.answer is None:
+                continue
+            for chunk in _answer_chunks(event.answer.answer):
+                yield _sse("token", {"text": chunk})
+            yield _sse(
+                "answer",
+                _answer_response(event.answer).model_dump(mode="json"),
+            )
+            yield _sse(
+                "done",
+                {
+                    "status": "complete",
+                    "duration_ms": round(
+                        (time.perf_counter() - started) * 1000,
+                        3,
+                    ),
+                },
+            )
+    except Exception as error:
+        yield _sse(
+            "error",
+            {
+                "detail": str(error)[:500],
+                "error_type": type(error).__name__,
+            },
+        )
+        yield _sse(
+            "done",
+            {
+                "status": "failed",
+                "duration_ms": round(
+                    (time.perf_counter() - started) * 1000,
+                    3,
+                ),
+            },
+        )
+
+
+@router.post("/stream")
+def stream_question(
+    request: QuestionRequest,
+    context: Annotated[UserContext, Depends(get_user_context)],
+    service: Annotated[GroundedQAService, Depends(get_qa_service)],
+) -> StreamingResponse:
+    if not request.question.strip():
+        raise HTTPException(status_code=422, detail="question must not be blank")
+    return StreamingResponse(
+        _stream_events(
+            service,
+            context,
+            request.question,
+            request.top_k,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
