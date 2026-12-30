@@ -66,6 +66,12 @@ class TraceSpanResponse(BaseModel):
     details: dict[str, object]
 
 
+class TokenUsageResponse(BaseModel):
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+
 class AnswerResponse(BaseModel):
     question: str
     answer: str
@@ -78,6 +84,8 @@ class AnswerResponse(BaseModel):
     resolved_query: str | None = None
     resolution: str = "unchanged"
     routes: list[str] = Field(default_factory=list)
+    usage: TokenUsageResponse = Field(default_factory=TokenUsageResponse)
+    ttft_ms: float | None = None
 
 
 def _citation_response(citation: ValidatedCitation) -> CitationResponse:
@@ -141,6 +149,12 @@ def _answer_response(result: AnswerResult) -> AnswerResponse:
         resolved_query=result.resolved_query,
         resolution=result.resolution,
         routes=list(result.routes),
+        usage=TokenUsageResponse(
+            prompt_tokens=result.usage.prompt_tokens,
+            completion_tokens=result.usage.completion_tokens,
+            total_tokens=result.usage.total_tokens,
+        ),
+        ttft_ms=result.ttft_ms,
     )
 
 
@@ -187,6 +201,7 @@ def _stream_events(
     top_k: int,
 ):
     started = time.perf_counter()
+    streamed_live_tokens = False
     try:
         for event in service.stream_answer(
             context,
@@ -197,10 +212,15 @@ def _stream_events(
             if event.event == "trace" and event.span is not None:
                 yield _sse("trace", _trace_response(event.span).model_dump())
                 continue
+            if event.event == "token" and event.text:
+                streamed_live_tokens = True
+                yield _sse("token", {"text": event.text})
+                continue
             if event.answer is None:
                 continue
-            for chunk in _answer_chunks(event.answer.answer):
-                yield _sse("token", {"text": chunk})
+            if not streamed_live_tokens:
+                for chunk in _answer_chunks(event.answer.answer):
+                    yield _sse("token", {"text": chunk})
             yield _sse(
                 "answer",
                 _answer_response(event.answer).model_dump(mode="json"),

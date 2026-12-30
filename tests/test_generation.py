@@ -178,3 +178,119 @@ def test_generation_provider_from_environment_defaults_to_deepseek(
     assert provider.base_url == "https://api.deepseek.com/v1"
     assert provider.model == "deepseek-chat"
     assert provider.json_mode is True
+
+
+def test_openai_compatible_provider_streams_tokens_and_hides_citations_tag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sse_lines = [
+        b'data: {"choices":[{"delta":{"content":"<think>internal</think>Rollback "}}]}\n',
+        b'data: {"choices":[{"delta":{"content":"the release [S1].\\n<cit"}}]}\n',
+        b'data: {"choices":[{"delta":{"content":"ations>\\n[{\\"source_id\\":\\"S1\\","}}]}\n',
+        (
+            b'data: {"choices":[{"delta":{"content":"\\"quote\\":\\"Rollback the '
+            b'previous payment release.\\"}]\\n</citations>"}}]}\n'
+        ),
+        (
+            b'data: {"choices":[],"usage":{"prompt_tokens":120,'
+            b'"completion_tokens":28,"total_tokens":148}}\n'
+        ),
+        b"data: [DONE]\n",
+    ]
+
+    class FakeStreamResponse:
+        def __enter__(self) -> FakeStreamResponse:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def __iter__(self):
+            return iter(sse_lines)
+
+    monkeypatch.setattr(
+        "atlasops.generation.urllib_request.urlopen",
+        lambda _req, *, timeout: FakeStreamResponse(),
+    )
+    provider = OpenAICompatibleGenerationProvider(
+        base_url="https://api.deepseek.com/v1",
+        model="deepseek-chat",
+        api_key="sk-test",
+    )
+
+    events = list(provider.stream_generate("How to rollback?", EVIDENCE))
+    tokens = "".join(e.text for e in events if e.event == "token")
+    final = next(e.result for e in events if e.event == "result")
+
+    assert tokens.strip() == "Rollback the release [S1]."
+    assert "<citations>" not in tokens
+    assert "<think>" not in tokens
+    assert final is not None
+    assert final.answer == "Rollback the release [S1]."
+    assert final.citations[0].source_id == "S1"
+    assert final.citations[0].quote == "Rollback the previous payment release."
+    assert final.usage.total_tokens == 148
+    assert final.ttft_ms is not None and final.ttft_ms >= 0
+
+
+def test_openai_compatible_provider_retries_transient_http_and_repairs_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from io import BytesIO
+    from urllib import error as urllib_error
+
+    calls = {"count": 0}
+
+    def fake_urlopen(_request: object, *, timeout: float):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise urllib_error.HTTPError(
+                "https://api.deepseek.com/v1/chat/completions",
+                429,
+                "Too Many Requests",
+                hdrs=None,
+                fp=BytesIO(b"rate limit"),
+            )
+        if calls["count"] == 2:
+            return FakeResponse({"choices": [{"message": {"content": "bad json"}}]})
+        return FakeResponse(
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "answer": "Rollback the previous payment release.",
+                                    "citations": [
+                                        {
+                                            "source_id": "S1",
+                                            "quote": "Rollback the previous payment release.",
+                                        }
+                                    ],
+                                }
+                            )
+                        }
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 90,
+                    "completion_tokens": 20,
+                    "total_tokens": 110,
+                },
+            }
+        )
+
+    monkeypatch.setattr("atlasops.generation.urllib_request.urlopen", fake_urlopen)
+    provider = OpenAICompatibleGenerationProvider(
+        base_url="https://api.deepseek.com/v1",
+        model="deepseek-chat",
+        retry_backoff_seconds=0.0,
+        max_retries=2,
+        max_repair_attempts=1,
+    )
+
+    result = provider.generate("How to rollback?", EVIDENCE)
+
+    assert calls["count"] == 3
+    assert result.usage.total_tokens == 110
+    assert result.citations[0].source_id == "S1"

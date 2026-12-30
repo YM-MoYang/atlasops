@@ -213,9 +213,13 @@
     modelEl.textContent = answer.model || "";
     textEl.innerHTML = formatCitationText(answer.answer);
 
+    const traceParts = [];
     const traceText = formatTrace(answer.trace || []);
-    traceEl.textContent = traceText ? `⏱ ${traceText}` : "";
-    traceEl.hidden = !traceText;
+    if (traceText) traceParts.push(`⏱ ${traceText}`);
+    if (answer.ttft_ms != null) traceParts.push(`TTFT ${Number(answer.ttft_ms).toFixed(0)}ms`);
+    if (answer.usage?.total_tokens) traceParts.push(`${answer.usage.total_tokens} tok`);
+    traceEl.textContent = traceParts.join(" · ");
+    traceEl.hidden = !traceParts.length;
 
     const parts = [];
     if (answer.resolution && answer.resolution !== "unchanged" && answer.resolved_query) {
@@ -387,6 +391,10 @@
           traceEl.textContent = `⏱ ${formatTrace(liveSpans)}`;
           scrollMessages();
         } else if (evt === "token") {
+          if (!streamedText) {
+            const statusEl = $('[data-role="status"]', article);
+            if (statusEl) statusEl.textContent = "流式生成中";
+          }
           streamedText += data.text || "";
           textEl.textContent = streamedText;
           scrollMessages();

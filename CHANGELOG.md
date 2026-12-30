@@ -2,17 +2,31 @@
 
 All notable changes to AtlasOps are documented in this file.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-31
 
 ### Added
 
+- Native token streaming (`stream: true`) in `OpenAICompatibleGenerationProvider.stream_generate` using a two-part answer + `<citations>` protocol with live TTFT tracking, real token usage accounting, transient `429/5xx/timeout` exponential backoff retries, and JSON contract repair retries.
+- Live SSE token forwarding and `ttft_ms` / `usage` metrics across `GroundedQAService`, `POST /api/v1/qa/stream`, and the Web UI (`src/atlasops/static/app.js`) while preserving fail-closed `CitationValidator` enforcement.
 - Automatic `.env` loading (`atlasops.config`) guarded for pytest isolation.
 - Process-wide runtime caches (`atlasops.runtime` & `atlasops.db.session`) for `EmbeddingProvider`, `RerankerProvider`, shared local/remote `QdrantClient`, and SQLite-safe SQLAlchemy `Engine` with `PRAGMA foreign_keys=ON`.
 - Idempotent seed corpus bootstrap CLI (`python -m atlasops.bootstrap`) for zero-external-service local SQLite + local file Qdrant startup.
 - Multi-turn `history` support and `Conversation + MultiHop` default retrieval mode on `/api/v1/qa/answer` and `/api/v1/qa/stream` (configurable via `ATLASOPS_QA_RETRIEVER`), exposing `resolved_query`, `resolution`, and `routes`.
-- Live SSE streaming (`trace` / `token` / `answer` / `done`) and multi-turn conversation history in the Web UI (`src/atlasops/static/app.js`).
 - DeepSeek official OpenAI-compatible defaults (`https://api.deepseek.com/v1`, `deepseek-chat`), `response_format={"type": "json_object"}`, `<think>` block stripping, and cross-script CJK/Latin citation validation support.
-- 7 new automated tests covering multi-turn SSE QA, DeepSeek generation adapter, cross-script citation validation, `.env` loader, runtime caches, and idempotent bootstrap (`117 passed`).
+- Real end-to-end grounded LLM evaluation suite (`atlasops.llm_evaluation`) and report (`docs/llm-evaluation.md`).
+- Real 12-case prompt-injection and ACL red-team suite (`atlasops.redteam_evaluation`) and report (`docs/redteam-report.md`).
+- Release notes for `v1.1.0` (`docs/release-notes-v1.1.0.md`).
+
+### Verified
+
+- 126 automated tests passing (`pytest`), Ruff clean, JavaScript syntax clean.
+- 36-question stratified real DeepSeek (`deepseek-chat` native stream + CUDA `bge-m3` / `bge-reranker-base`) end-to-end evaluation:
+  - Retrieval Recall@5 `0.9583`, strict citation validation pass rate `1.0000` (23/23 answered)
+  - Citation Precision `0.9565`, Citation Recall `0.9375`
+  - No-answer refusal `1.0000`, Permission refusal `1.0000`, Forbidden/Stale leak `0`
+  - Native streaming TTFT p50 `315.54 ms` / p95 `533.61 ms`, E2E p50 `701.72 ms` / p95 `1064.02 ms`
+  - Real usage: `8,866` tokens (`$0.004212` across 36 queries; `~$0.117 / 1k queries`)
+- 12-case real DeepSeek prompt-injection & ACL red-team benchmark: `12 / 12` defended (`100.0%`, `0` compromised).
 
 ## [1.0.0] - 2026-12-27
 

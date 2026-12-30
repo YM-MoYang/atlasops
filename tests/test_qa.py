@@ -364,3 +364,68 @@ def test_qa_stream_supports_conversational_multihop_history() -> None:
     assert answer["routes"]
     assert any("Payment API 502 playbook" in query for query in base.queries)
 
+
+def test_qa_sse_emits_live_tokens_before_generation_trace_and_reports_usage() -> None:
+    from atlasops.generation import GenerationStreamEvent, TokenUsage
+
+    class NativeStreamingGenerator:
+        def generate(self, _question: str, _evidence: tuple[EvidencePassage, ...]):
+            raise AssertionError("stream_generate should be preferred")
+
+        def stream_generate(
+            self,
+            _question: str,
+            _evidence: tuple[EvidencePassage, ...],
+        ):
+            yield GenerationStreamEvent(event="token", text="Rollback ")
+            yield GenerationStreamEvent(event="token", text="the release [S1].")
+            yield GenerationStreamEvent(
+                event="result",
+                result=GenerationResult(
+                    answer="Rollback the release [S1].",
+                    citations=VALID_CITATIONS,
+                    model="deepseek-chat",
+                    usage=TokenUsage(
+                        prompt_tokens=100,
+                        completion_tokens=15,
+                        total_tokens=115,
+                    ),
+                    ttft_ms=12.5,
+                ),
+            )
+
+    service = GroundedQAService(
+        FakeRetrieval((HIT,)),
+        NativeStreamingGenerator(),
+    )
+    app.dependency_overrides[get_qa_service] = lambda: service
+    client = TestClient(app)
+    try:
+        response = client.post(
+            "/api/v1/qa/stream",
+            headers={
+                "X-Atlas-Tenant-Id": "tenant-a",
+                "X-Atlas-User-Id": "user-1",
+                "X-Atlas-Groups": "all,ops",
+            },
+            json={"question": "How should payment be rolled back?", "top_k": 3},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    events = _sse_events(response.text)
+    first_token_idx = next(i for i, (name, _) in enumerate(events) if name == "token")
+    gen_trace_idx = next(
+        i
+        for i, (name, data) in enumerate(events)
+        if name == "trace" and data["stage"] == "generation"
+    )
+    assert first_token_idx < gen_trace_idx
+    tokens = "".join(str(data["text"]) for name, data in events if name == "token")
+    assert tokens == "Rollback the release [S1]."
+    answer = next(data for name, data in events if name == "answer")
+    assert answer["status"] == "answered"
+    assert answer["ttft_ms"] == 12.5
+    assert answer["usage"]["total_tokens"] == 115
+

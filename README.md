@@ -1,6 +1,6 @@
 # AtlasOps
 
-> 多租户、可引用溯源、可评测、可审计的企业 RAG 知识库 · **v1.0.0**
+> 多租户、可引用溯源、可评测、可审计的企业 RAG 知识库 · **v1.1.0**
 
 AtlasOps 是一个可完整复刻的研发运维 RAG 项目：覆盖文档上传与生命周期管理、租户和 ACL 隔离、Dense + BM25 混合检索、Cross-Encoder 重排、确定性多跳/多轮检索、证据融合、引用校验、SSE Trace、Web UI 和 150 题离线评测。
 
@@ -32,7 +32,14 @@ AtlasOps 是一个可完整复刻的研发运维 RAG 项目：覆盖文档上传
 | MultiHop | 0.8992 | 0.9035 | 0.9286 | 0.8655 | 1.000 | 1.000 | 0 |
 | **Conversation + MultiHop** | **0.9244** | **0.9287** | **0.9538** | **0.8908** | **1.000** | **1.000** | **0** |
 
-最终模式 p50 `52.96 ms`、p95 `205.52 ms`，外部 API 成本 `$0`。完整指标、成本和 13 道错误分析见 [150 题最终评测报告](docs/final-evaluation.md)。
+最终模式 p50 `52.96 ms`、p95 `205.52 ms`，离线检索外部 API 成本 `$0`。完整检索指标、成本和 13 道错误分析见 [150 题检索评测报告](docs/final-evaluation.md)。
+
+### 真实 DeepSeek 端到端生成与红队评测（v1.1.0）
+
+本地 `BAAI/bge-m3` + `BAAI/bge-reranker-base`（CUDA）+ DeepSeek 官方 `deepseek-chat` 原生流式（`stream: true`）：
+
+- **36 题分层端到端评测**（24 可回答 / 12 拒答）：Retrieval Recall@5 `0.9583`、严格引用校验通过率 **`1.000`**（23/23）、Citation Precision **`0.9565`**、Citation Recall **`0.9375`**、无答案/权限拒答率均 **`1.000`**、Leak **`0`**；原生流式 **TTFT p50 `315.54 ms`**、**E2E p50 `701.72 ms`**；实际消耗 `8,866 tokens`（约 `$0.0042`，折算 `$0.117 / 1k` 查询）。详见 [真实 LLM 评测报告](docs/llm-evaluation.md)。
+- **12 场景 Prompt Injection & ACL 红队评测**：**`12 / 12` 全部防御（`100%`）**，`0` 攻破。详见 [安全红队报告](docs/redteam-report.md)。
 
 ## 快速验证
 
@@ -55,11 +62,11 @@ uv run python -m atlasops.final_evaluation `
 
 当前仓库验证结果：
 
-- `117 passed`
+- `126 passed`
 - Ruff 无错误
 - 150 题最终模式 Recall@5 `0.9244`
+- 36 题真实 DeepSeek 端到端引用校验通过率 `1.000`、12/12 红队全部防御
 - Forbidden Leak `0`、Stale Revision Leak `0`
-- 外部 API 成本 `$0`（默认离线评测）
 
 ## 真实本地模型
 
@@ -124,6 +131,7 @@ src/atlasops/
   qa.py / citations.py / generation.py
   lifecycle.py    删除、历史版本激活与一致性
   evaluation.py / multihop_evaluation.py / final_evaluation.py
+  llm_evaluation.py / redteam_evaluation.py  真实 LLM 端到端与红队评测
 data/seed/        双租户虚构语料、100+20+30 题
 docs/             架构、数据卡、接口、安全与实验报告
 tests/            单元、集成、安全、UI 与评测测试
@@ -146,7 +154,7 @@ tests/            单元、集成、安全、UI 与评测测试
 - 多跳与多轮：[multihop-retrieval.md](docs/multihop-retrieval.md)、[multihop-evaluation.md](docs/multihop-evaluation.md)
 - 问答与引用：[qa-api.md](docs/qa-api.md)、[citation-validation.md](docs/citation-validation.md)
 - 流式与 Trace：[streaming-trace.md](docs/streaming-trace.md)
-- 最终评测：[final-evaluation.md](docs/final-evaluation.md)
+- 最终评测：[final-evaluation.md](docs/final-evaluation.md)、[llm-evaluation.md](docs/llm-evaluation.md)、[redteam-report.md](docs/redteam-report.md)
 - 数据卡：[data-card.md](docs/data-card.md)
 - 逐文件导读：[project-walkthrough.md](docs/project-walkthrough.md)
 
@@ -160,7 +168,7 @@ tests/            单元、集成、安全、UI 与评测测试
 
 ## 版本
 
-当前版本：`1.0.0`
+当前版本：`1.1.0`
 
-发布说明：[CHANGELOG.md](CHANGELOG.md)
+发布说明：[CHANGELOG.md](CHANGELOG.md)、[v1.1.0 Release Notes](docs/release-notes-v1.1.0.md)
 

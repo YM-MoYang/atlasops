@@ -12,7 +12,12 @@ from atlasops.conversation import (
     ConversationalRetrievalResult,
     ConversationalRetrievalService,
 )
-from atlasops.generation import EvidencePassage, GenerationProvider
+from atlasops.generation import (
+    EvidencePassage,
+    GenerationProvider,
+    GenerationResult,
+    TokenUsage,
+)
 from atlasops.multihop import MultiHopRetrievalResult, MultiHopRetrievalService
 from atlasops.retrieval import DenseRetrievalService, RetrievedChunk
 
@@ -54,6 +59,8 @@ class AnswerResult:
     resolved_query: str | None = None
     resolution: str = "unchanged"
     routes: tuple[str, ...] = ()
+    usage: TokenUsage = TokenUsage()
+    ttft_ms: float | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +68,7 @@ class QAStreamEvent:
     event: str
     span: TraceSpan | None = None
     answer: AnswerResult | None = None
+    text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -216,8 +224,21 @@ class GroundedQAService:
 
         question_for_generation = outcome.resolved_query or normalized_question
         generation_started = time.perf_counter()
+        streamed_native = False
+        generated: GenerationResult | None = None
         try:
-            generated = self.generator.generate(question_for_generation, evidence)
+            stream_fn = getattr(self.generator, "stream_generate", None)
+            if callable(stream_fn):
+                streamed_native = True
+                for gen_event in stream_fn(question_for_generation, evidence):
+                    if gen_event.event == "token" and gen_event.text:
+                        yield QAStreamEvent(event="token", text=gen_event.text)
+                    elif gen_event.event == "result" and gen_event.result is not None:
+                        generated = gen_event.result
+                if generated is None:
+                    raise RuntimeError("streaming generator did not produce a final result")
+            else:
+                generated = self.generator.generate(question_for_generation, evidence)
         except Exception as error:
             generation_span = _span(
                 "generation",
@@ -226,20 +247,28 @@ class GroundedQAService:
                 {
                     "error_type": type(error).__name__,
                     "message": str(error)[:300],
+                    "streaming": streamed_native,
                 },
             )
             spans.append(generation_span)
             yield QAStreamEvent(event="trace", span=generation_span)
             raise
+        gen_details: dict[str, object] = {
+            "model": generated.model,
+            "answer_chars": len(generated.answer),
+            "generated_citations": len(generated.citations),
+            "streaming": streamed_native,
+            "prompt_tokens": generated.usage.prompt_tokens,
+            "completion_tokens": generated.usage.completion_tokens,
+            "total_tokens": generated.usage.total_tokens,
+        }
+        if generated.ttft_ms is not None:
+            gen_details["ttft_ms"] = generated.ttft_ms
         generation_span = _span(
             "generation",
             "ok",
             generation_started,
-            {
-                "model": generated.model,
-                "answer_chars": len(generated.answer),
-                "generated_citations": len(generated.citations),
-            },
+            gen_details,
         )
         spans.append(generation_span)
         yield QAStreamEvent(event="trace", span=generation_span)
@@ -288,6 +317,8 @@ class GroundedQAService:
                         resolved_query=outcome.resolved_query,
                         resolution=outcome.resolution,
                         routes=outcome.routes,
+                        usage=generated.usage,
+                        ttft_ms=generated.ttft_ms,
                     ),
                     spans,
                     pipeline_started,
@@ -315,6 +346,8 @@ class GroundedQAService:
                     resolved_query=outcome.resolved_query,
                     resolution=outcome.resolution,
                     routes=outcome.routes,
+                    usage=generated.usage,
+                    ttft_ms=generated.ttft_ms,
                 ),
                 spans,
                 pipeline_started,
