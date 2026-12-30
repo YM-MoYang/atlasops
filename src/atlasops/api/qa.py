@@ -27,6 +27,7 @@ router = APIRouter(prefix="/api/v1/qa", tags=["qa"])
 class QuestionRequest(BaseModel):
     question: str = Field(min_length=1)
     top_k: int = Field(default=5, ge=1, le=20)
+    history: list[str] = Field(default_factory=list, max_length=10)
 
 
 class CitationResponse(BaseModel):
@@ -74,6 +75,9 @@ class AnswerResponse(BaseModel):
     trace: list[TraceSpanResponse]
     model: str | None
     validation_errors: list[str]
+    resolved_query: str | None = None
+    resolution: str = "unchanged"
+    routes: list[str] = Field(default_factory=list)
 
 
 def _citation_response(citation: ValidatedCitation) -> CitationResponse:
@@ -134,6 +138,9 @@ def _answer_response(result: AnswerResult) -> AnswerResponse:
         trace=[_trace_response(span) for span in result.trace],
         model=result.model,
         validation_errors=list(result.validation_errors),
+        resolved_query=result.resolved_query,
+        resolution=result.resolution,
+        routes=list(result.routes),
     )
 
 
@@ -147,6 +154,7 @@ def answer_question(
         result = service.answer(
             context,
             request.question,
+            history=request.history,
             top_k=request.top_k,
         )
     except ValueError as error:
@@ -175,6 +183,7 @@ def _stream_events(
     service: GroundedQAService,
     context: UserContext,
     question: str,
+    history: list[str],
     top_k: int,
 ):
     started = time.perf_counter()
@@ -182,6 +191,7 @@ def _stream_events(
         for event in service.stream_answer(
             context,
             question,
+            history=history,
             top_k=top_k,
         ):
             if event.event == "trace" and event.span is not None:
@@ -238,6 +248,7 @@ def stream_question(
             service,
             context,
             request.question,
+            request.history,
             request.top_k,
         ),
         media_type="text/event-stream",
@@ -247,4 +258,3 @@ def stream_question(
             "X-Accel-Buffering": "no",
         },
     )
-

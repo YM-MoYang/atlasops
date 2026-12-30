@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
-from sqlalchemy import create_engine, delete
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from atlasops.access import UserContext
@@ -19,8 +19,12 @@ from atlasops.db.models import (
     IngestionJob,
     IngestionStatus,
 )
-from atlasops.db.session import get_database_url
+from atlasops.db.session import get_database_url, get_engine
 from atlasops.parsing import parse_document
+from atlasops.runtime import (
+    get_cached_embedding_provider,
+    get_shared_qdrant_client,
+)
 from atlasops.storage import LocalObjectStore, ObjectStore
 
 RevisionPublisher = Callable[[Session, DocumentRevision], None]
@@ -172,67 +176,35 @@ def run_ingestion_job(
     database_url: str | None = None,
     storage_root: str | None = None,
 ) -> None:
-    engine = create_engine(database_url or get_database_url(), pool_pre_ping=True)
+    engine = get_engine(database_url or get_database_url())
     store = LocalObjectStore(Path(storage_root or "local/storage"))
-    publisher, close_publisher = _dense_revision_publisher()
-    try:
-        with Session(engine) as session:
-            IngestionWorker(
-                session,
-                store,
-                revision_publisher=publisher,
-            ).process(job_id)
-    finally:
-        close_publisher()
-        engine.dispose()
+    publisher = _dense_revision_publisher()
+    with Session(engine) as session:
+        IngestionWorker(
+            session,
+            store,
+            revision_publisher=publisher,
+        ).process(job_id)
 
 
-def _dense_revision_publisher() -> tuple[RevisionPublisher, Callable[[], None]]:
-    state: dict[str, object] = {}
-
+def _dense_revision_publisher() -> RevisionPublisher:
     def publish(session: Session, revision: DocumentRevision) -> None:
         if not revision.is_current:
             return
-        service = state.get("service")
-        if service is None:
-            from qdrant_client import QdrantClient
+        from atlasops.dense_index import DenseIndexService, QdrantDenseIndex
 
-            from atlasops.dense_index import DenseIndexService, QdrantDenseIndex
-            from atlasops.embedding import embedding_provider_from_environment
-
-            embedder = embedding_provider_from_environment()
-            qdrant_url = os.getenv("ATLASOPS_QDRANT_URL")
-            client = (
-                QdrantClient(url=qdrant_url)
-                if qdrant_url
-                else QdrantClient(
-                    path=str(
-                        Path(
-                            os.getenv(
-                                "ATLASOPS_QDRANT_PATH",
-                                "local/qdrant",
-                            )
-                        ).resolve()
-                    )
-                )
-            )
-            index = QdrantDenseIndex(
-                client,
-                collection_name=os.getenv(
-                    "ATLASOPS_QDRANT_COLLECTION",
-                    "atlasops_dense",
-                ),
-                vector_size=embedder.dimension,
-            )
-            service = DenseIndexService(session, index, embedder)
-            state["service"] = service
-            state["client"] = client
+        embedder = get_cached_embedding_provider()
+        client = get_shared_qdrant_client()
+        index = QdrantDenseIndex(
+            client,
+            collection_name=os.getenv(
+                "ATLASOPS_QDRANT_COLLECTION",
+                "atlasops_dense",
+            ),
+            vector_size=embedder.dimension,
+        )
+        service = DenseIndexService(session, index, embedder)
         service.index_revision(revision.tenant_id, revision.revision_id)
 
-    def close() -> None:
-        client = state.get("client")
-        if client is not None:
-            client.close()
-
-    return publish, close
+    return publish
 

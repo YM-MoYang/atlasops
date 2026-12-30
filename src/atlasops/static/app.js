@@ -2,6 +2,7 @@
   "use strict";
 
   const STORAGE_KEY = "atlasops.identity.v1";
+  const MAX_HISTORY = 10;
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
@@ -26,7 +27,7 @@
   };
 
   const initialWelcome = elements.messages.innerHTML;
-  let focusedSourceId = null;
+  let questionHistory = [];
 
   function escapeHtml(value) {
     return String(value ?? "")
@@ -121,6 +122,7 @@
     elements.tenant.value = tenant;
     elements.user.value = user;
     elements.groups.value = groups;
+    questionHistory = [];
     saveIdentity();
   }
 
@@ -150,18 +152,24 @@
     scrollMessages();
   }
 
-  function addLoadingMessage() {
+  function createStreamingMessage() {
     const article = document.createElement("article");
     article.className = "message assistant";
-    article.id = "loadingMessage";
     article.innerHTML = `
       <div class="avatar">A</div>
       <div class="message-body">
-        <div class="message-meta"><strong>AtlasOps</strong><span>检索与校验中</span></div>
-        <div class="typing-dots"><i></i><i></i><i></i></div>
+        <div class="message-meta">
+          <strong>AtlasOps</strong>
+          <span class="status-pill" data-role="status">检索与生成中</span>
+          <span data-role="model"></span>
+        </div>
+        <p data-role="text"><span class="typing-dots"><i></i><i></i><i></i></span></p>
+        <div class="trace-line" data-role="trace">⏱ 等待阶段事件…</div>
+        <div data-role="extra"></div>
       </div>`;
     elements.messages.append(article);
     scrollMessages();
+    return article;
   }
 
   function statusClass(answer) {
@@ -175,6 +183,7 @@
       answered: "已引用回答",
       insufficient_evidence: "证据不足 · 已拒答",
       citation_validation_failed: "引用校验失败",
+      request_failed: "请求失败",
     };
     return labels[answer.status] || answer.status;
   }
@@ -186,36 +195,49 @@
     );
   }
 
-  function addAssistantMessage(answer) {
-    $("#loadingMessage")?.remove();
-    const article = document.createElement("article");
-    article.className = "message assistant";
+  function formatTrace(spans) {
+    return spans
+      .map((span) => `${escapeHtml(span.stage)} ${Number(span.duration_ms).toFixed(1)}ms`)
+      .join(" · ");
+  }
+
+  function finalizeMessage(article, answer) {
+    const statusEl = $('[data-role="status"]', article);
+    const modelEl = $('[data-role="model"]', article);
+    const textEl = $('[data-role="text"]', article);
+    const traceEl = $('[data-role="trace"]', article);
+    const extraEl = $('[data-role="extra"]', article);
+
+    statusEl.className = statusClass(answer);
+    statusEl.textContent = statusLabel(answer);
+    modelEl.textContent = answer.model || "";
+    textEl.innerHTML = formatCitationText(answer.answer);
+
+    const traceText = formatTrace(answer.trace || []);
+    traceEl.textContent = traceText ? `⏱ ${traceText}` : "";
+    traceEl.hidden = !traceText;
+
+    const parts = [];
+    if (answer.resolution && answer.resolution !== "unchanged" && answer.resolved_query) {
+      parts.push(
+        `<p class="evidence-meta">多轮消解：${escapeHtml(answer.resolved_query)}</p>`,
+      );
+    }
+    if (answer.validation_errors?.length) {
+      parts.push(
+        `<p class="evidence-meta">校验信息：${escapeHtml(answer.validation_errors.join(", "))}</p>`,
+      );
+    }
     const citations = (answer.citations || [])
       .map(
         (citation) =>
           `<button type="button" class="citation-chip" data-citation="${escapeHtml(citation.source_id)}" title="跳转到 ${escapeHtml(citation.logical_document_id)}">${escapeHtml(citation.source_id)} · ${escapeHtml(citation.logical_document_id)}</button>`,
       )
       .join("");
-    const details = answer.validation_errors?.length
-      ? `<p class="evidence-meta">校验信息：${escapeHtml(answer.validation_errors.join(", "))}</p>`
-      : "";
-    const trace = (answer.trace || [])
-      .map((span) => `${escapeHtml(span.stage)} ${Number(span.duration_ms).toFixed(1)}ms`)
-      .join(" · ");
-    article.innerHTML = `
-      <div class="avatar">A</div>
-      <div class="message-body">
-        <div class="message-meta">
-          <strong>AtlasOps</strong>
-          <span class="${statusClass(answer)}">${escapeHtml(statusLabel(answer))}</span>
-          ${answer.model ? `<span>${escapeHtml(answer.model)}</span>` : ""}
-        </div>
-        <p>${formatCitationText(answer.answer)}</p>
-        ${trace ? `<div class="trace-line">⏱ ${trace}</div>` : ""}
-        ${details}
-        ${citations ? `<div class="citation-row">${citations}</div>` : ""}
-      </div>`;
-    elements.messages.append(article);
+    if (citations) {
+      parts.push(`<div class="citation-row">${citations}</div>`);
+    }
+    extraEl.innerHTML = parts.join("");
     scrollMessages();
   }
 
@@ -237,7 +259,6 @@
     const citations = new Map(
       (answer.citations || []).map((citation) => [citation.source_id, citation]),
     );
-    focusedSourceId = null;
     elements.evidenceList.replaceChildren();
     elements.evidenceCount.textContent = String(evidence.length);
     elements.evidenceEmpty.hidden = evidence.length > 0;
@@ -278,9 +299,62 @@
     }
     $$(".evidence-card").forEach((item) => item.classList.remove("is-focused"));
     card.classList.add("is-focused");
-    focusedSourceId = sourceId;
     card.scrollIntoView({ behavior: "smooth", block: "center" });
     card.focus?.({ preventScroll: true });
+  }
+
+  function parseSseBlock(block) {
+    let eventName = "message";
+    const dataLines = [];
+    for (const rawLine of block.split(/\r?\n/)) {
+      if (rawLine.startsWith("event:")) eventName = rawLine.slice(6).trim();
+      else if (rawLine.startsWith("data:")) dataLines.push(rawLine.slice(5).trim());
+    }
+    if (!dataLines.length) return null;
+    return { event: eventName, data: JSON.parse(dataLines.join("\n")) };
+  }
+
+  async function streamQuestion(question, history, topK, handlers) {
+    const response = await fetch("/api/v1/qa/stream", {
+      method: "POST",
+      headers: {
+        ...identityHeaders(),
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify({ question, history, top_k: topK }),
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      let detail = text;
+      try {
+        const parsed = JSON.parse(text);
+        detail = parsed.detail || text;
+      } catch {
+        // plain error text
+      }
+      throw new Error(detail || `请求失败（${response.status}）`);
+    }
+    if (!response.body) throw new Error("浏览器不支持流式响应。");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (value) buffer += decoder.decode(value, { stream: !done });
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = blocks.pop() || "";
+      for (const block of blocks) {
+        if (!block.trim()) continue;
+        const parsed = parseSseBlock(block);
+        if (parsed) handlers(parsed.event, parsed.data);
+      }
+      if (done) break;
+    }
+    if (buffer.trim()) {
+      const parsed = parseSseBlock(buffer);
+      if (parsed) handlers(parsed.event, parsed.data);
+    }
   }
 
   async function submitQuestion(event) {
@@ -293,25 +367,50 @@
       toast(error.message, "error");
       return;
     }
+    const history = questionHistory.slice(-MAX_HISTORY);
     addUserMessage(question);
     elements.input.value = "";
     elements.ask.disabled = true;
-    addLoadingMessage();
+
+    const article = createStreamingMessage();
+    const textEl = $('[data-role="text"]', article);
+    const traceEl = $('[data-role="trace"]', article);
+    const liveSpans = [];
+    let streamedText = "";
+    let finalAnswer = null;
+    let streamError = null;
+
     try {
-      const answer = await apiRequest("/api/v1/qa/answer", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question, top_k: Number(elements.topK.value) }),
+      await streamQuestion(question, history, Number(elements.topK.value), (evt, data) => {
+        if (evt === "trace") {
+          liveSpans.push(data);
+          traceEl.textContent = `⏱ ${formatTrace(liveSpans)}`;
+          scrollMessages();
+        } else if (evt === "token") {
+          streamedText += data.text || "";
+          textEl.textContent = streamedText;
+          scrollMessages();
+        } else if (evt === "answer") {
+          finalAnswer = data;
+          finalizeMessage(article, data);
+          renderEvidence(data);
+        } else if (evt === "error") {
+          streamError = data.detail || "流式生成失败";
+        }
       });
-      addAssistantMessage(answer);
-      renderEvidence(answer);
+      if (streamError) throw new Error(streamError);
+      if (!finalAnswer) throw new Error("未收到完整回答事件。");
+      questionHistory.push(question);
+      if (questionHistory.length > MAX_HISTORY) {
+        questionHistory = questionHistory.slice(-MAX_HISTORY);
+      }
     } catch (error) {
-      $("#loadingMessage")?.remove();
-      addAssistantMessage({
+      finalizeMessage(article, {
         status: "request_failed",
         answer: `请求失败：${error.message}`,
         citations: [],
         evidence: [],
+        trace: liveSpans,
         validation_errors: ["request_failed"],
       });
       toast(error.message, "error");
@@ -326,7 +425,7 @@
     elements.evidenceList.replaceChildren();
     elements.evidenceEmpty.hidden = false;
     elements.evidenceCount.textContent = "0";
-    focusedSourceId = null;
+    questionHistory = [];
   }
 
   function bindEvents() {
@@ -334,6 +433,7 @@
     [elements.tenant, elements.user, elements.groups].forEach((input) => {
       input.addEventListener("input", () => {
         elements.preset.value = "custom";
+        questionHistory = [];
         saveIdentity();
       });
     });

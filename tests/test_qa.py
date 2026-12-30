@@ -313,3 +313,54 @@ def test_qa_sse_rejects_blank_question_before_streaming() -> None:
 
     assert response.status_code == 422
 
+
+def test_qa_stream_supports_conversational_multihop_history() -> None:
+    from atlasops.conversation import ConversationalRetrievalService
+    from atlasops.multihop import MultiHopRetrievalService
+
+    class BaseRetrieval:
+        def __init__(self) -> None:
+            self.queries: list[str] = []
+
+        def search(
+            self,
+            _context: UserContext,
+            query: str,
+            *,
+            top_k: int = 5,
+            at=None,
+        ) -> RetrievalResult:
+            self.queries.append(query)
+            return RetrievalResult(query=query, hits=(HIT,)[:top_k], status="ok")
+
+    base = BaseRetrieval()
+    conversational = ConversationalRetrievalService(MultiHopRetrievalService(base))
+    service = GroundedQAService(conversational, FakeGenerator(VALID_CITATIONS))
+    app.dependency_overrides[get_qa_service] = lambda: service
+    client = TestClient(app)
+    try:
+        response = client.post(
+            "/api/v1/qa/stream",
+            headers={
+                "X-Atlas-Tenant-Id": "tenant-a",
+                "X-Atlas-User-Id": "user-1",
+                "X-Atlas-Groups": "all,ops",
+            },
+            json={
+                "question": "How should it be rolled back?",
+                "history": ["What triggers the Payment API 502 playbook?"],
+                "top_k": 3,
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    events = _sse_events(response.text)
+    answer = next(data for name, data in events if name == "answer")
+    assert answer["status"] == "answered"
+    assert answer["resolution"] == "pronoun_resolution"
+    assert "Payment API 502 playbook" in answer["resolved_query"]
+    assert answer["routes"]
+    assert any("Payment API 502 playbook" in query for query in base.queries)
+

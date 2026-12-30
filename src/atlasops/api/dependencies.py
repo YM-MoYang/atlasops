@@ -14,19 +14,14 @@ from sqlalchemy.orm import Session
 from atlasops.conversation import ConversationalRetrievalService
 from atlasops.db.session import get_database_url, get_session
 from atlasops.dense_index import DenseIndexService, QdrantDenseIndex
-from atlasops.embedding import (
-    EmbeddingProvider,
-    embedding_provider_from_environment,
-)
+from atlasops.embedding import EmbeddingProvider
 from atlasops.generation import (
     GenerationProvider,
     generation_provider_from_environment,
 )
 from atlasops.hybrid import HybridRetrievalConfig, HybridRetrievalService
 from atlasops.ingestion import JobDispatcher, run_ingestion_job
-from atlasops.model_profiles import (
-    profile_for_embedding_mode,
-)
+from atlasops.model_profiles import profile_for_embedding_mode
 from atlasops.multihop import (
     MultiHopRetrievalConfig,
     MultiHopRetrievalService,
@@ -36,9 +31,13 @@ from atlasops.reranking import (
     RerankerProvider,
     RerankRetrievalConfig,
     RerankRetrievalService,
-    reranker_from_environment,
 )
 from atlasops.retrieval import DenseRetrievalService
+from atlasops.runtime import (
+    get_cached_embedding_provider,
+    get_cached_reranker_provider,
+    get_shared_qdrant_client,
+)
 from atlasops.sparse import SparseRetrievalService
 from atlasops.storage import LocalObjectStore
 
@@ -81,22 +80,11 @@ def get_job_dispatcher(background_tasks: BackgroundTasks) -> JobDispatcher:
 
 
 def get_embedding_provider() -> EmbeddingProvider:
-    return embedding_provider_from_environment()
+    return get_cached_embedding_provider()
 
 
 def get_qdrant_client() -> Generator[QdrantClient]:
-    url = os.getenv("ATLASOPS_QDRANT_URL")
-    client = (
-        QdrantClient(url=url)
-        if url
-        else QdrantClient(
-            path=str(Path(os.getenv("ATLASOPS_QDRANT_PATH", "local/qdrant")).resolve())
-        )
-    )
-    try:
-        yield client
-    finally:
-        client.close()
+    yield get_shared_qdrant_client()
 
 
 def get_retrieval_service(
@@ -146,25 +134,6 @@ def get_dense_index_service(
 
 def get_generation_provider() -> GenerationProvider:
     return generation_provider_from_environment()
-
-
-def get_qa_service(
-    retrieval: Annotated[
-        DenseRetrievalService,
-        Depends(get_retrieval_service),
-    ],
-    generator: Annotated[
-        GenerationProvider,
-        Depends(get_generation_provider),
-    ],
-) -> GroundedQAService:
-    return GroundedQAService(
-        retrieval,
-        generator,
-        max_context_chars=int(
-            os.getenv("ATLASOPS_QA_MAX_CONTEXT_CHARS", "8000")
-        ),
-    )
 
 
 def get_sparse_retrieval_service(
@@ -227,7 +196,7 @@ def get_hybrid_retrieval_service(
 
 
 def get_reranker_provider() -> RerankerProvider:
-    return reranker_from_environment()
+    return get_cached_reranker_provider()
 
 
 def get_hybrid_rerank_service(
@@ -291,3 +260,43 @@ def get_conversational_retrieval_service(
 ) -> ConversationalRetrievalService:
     return ConversationalRetrievalService(multihop)
 
+
+def get_qa_service(
+    session: Annotated[Session, Depends(get_session)],
+    client: Annotated[QdrantClient, Depends(get_qdrant_client)],
+    embedder: Annotated[EmbeddingProvider, Depends(get_embedding_provider)],
+    generator: Annotated[
+        GenerationProvider,
+        Depends(get_generation_provider),
+    ],
+) -> GroundedQAService:
+    mode = os.getenv("ATLASOPS_QA_RETRIEVER", "conversation_multihop").strip().lower()
+    dense = get_retrieval_service(session, client, embedder)
+    selected: object
+    if mode == "dense":
+        selected = dense
+    elif mode in {"hybrid", "hybrid_rerank", "multihop", "conversation_multihop"}:
+        sparse = get_sparse_retrieval_service(session)
+        hybrid = get_hybrid_retrieval_service(session, dense, sparse)
+        if mode == "hybrid":
+            selected = hybrid
+        else:
+            reranked = get_hybrid_rerank_service(hybrid, get_reranker_provider())
+            if mode == "hybrid_rerank":
+                selected = reranked
+            else:
+                multihop = get_multihop_retrieval_service(session, reranked)
+                selected = (
+                    multihop
+                    if mode == "multihop"
+                    else get_conversational_retrieval_service(multihop)
+                )
+    else:
+        raise ValueError(f"unsupported QA retriever mode: {mode}")
+    return GroundedQAService(
+        selected,
+        generator,
+        max_context_chars=int(
+            os.getenv("ATLASOPS_QA_MAX_CONTEXT_CHARS", "8000")
+        ),
+    )

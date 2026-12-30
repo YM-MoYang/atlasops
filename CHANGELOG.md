@@ -2,6 +2,18 @@
 
 All notable changes to AtlasOps are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Automatic `.env` loading (`atlasops.config`) guarded for pytest isolation.
+- Process-wide runtime caches (`atlasops.runtime` & `atlasops.db.session`) for `EmbeddingProvider`, `RerankerProvider`, shared local/remote `QdrantClient`, and SQLite-safe SQLAlchemy `Engine` with `PRAGMA foreign_keys=ON`.
+- Idempotent seed corpus bootstrap CLI (`python -m atlasops.bootstrap`) for zero-external-service local SQLite + local file Qdrant startup.
+- Multi-turn `history` support and `Conversation + MultiHop` default retrieval mode on `/api/v1/qa/answer` and `/api/v1/qa/stream` (configurable via `ATLASOPS_QA_RETRIEVER`), exposing `resolved_query`, `resolution`, and `routes`.
+- Live SSE streaming (`trace` / `token` / `answer` / `done`) and multi-turn conversation history in the Web UI (`src/atlasops/static/app.js`).
+- DeepSeek official OpenAI-compatible defaults (`https://api.deepseek.com/v1`, `deepseek-chat`), `response_format={"type": "json_object"}`, `<think>` block stripping, and cross-script CJK/Latin citation validation support.
+- 7 new automated tests covering multi-turn SSE QA, DeepSeek generation adapter, cross-script citation validation, `.env` loader, runtime caches, and idempotent bootstrap (`117 passed`).
+
 ## [1.0.0] - 2026-12-27
 
 ### Added

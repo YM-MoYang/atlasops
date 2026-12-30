@@ -55,11 +55,11 @@ uv run python -m atlasops.final_evaluation `
 
 当前仓库验证结果：
 
-- `110 passed`
+- `117 passed`
 - Ruff 无错误
 - 150 题最终模式 Recall@5 `0.9244`
 - Forbidden Leak `0`、Stale Revision Leak `0`
-- 外部 API 成本 `$0`
+- 外部 API 成本 `$0`（默认离线评测）
 
 ## 真实本地模型
 
@@ -85,18 +85,21 @@ uv run python -m atlasops.final_evaluation `
 
 ## 启动 Web 与 API
 
+### 零外部服务模式（本地 SQLite + 本地文件 Qdrant，推荐）
+
 ```powershell
 Copy-Item .env.example .env
-uv run alembic upgrade head
-uv run uvicorn atlasops.main:app --reload
+# 如需使用真实生成模型，在本地 .env 中填入 ATLASOPS_LLM_API_KEY（例如 DeepSeek 官方 sk-...）
+uv run python -m atlasops.bootstrap
+uv run uvicorn atlasops.main:app --host 127.0.0.1 --port 8000
 ```
 
-- UI：`http://127.0.0.1:8000/`
+> 使用本地文件 Qdrant（`local/qdrant`）时建议单进程启动（不加 `--reload`），避免多进程争抢本地 Qdrant 文件锁。若使用外部 PostgreSQL 与 Qdrant Server，可在 `.env` 中配置 `ATLASOPS_DATABASE_URL` 与 `ATLASOPS_QDRANT_URL`，执行 `uv run alembic upgrade head` 与 `uv run python -m atlasops.bootstrap`。
+
+- UI：`http://127.0.0.1:8000/`（已接入 SSE 实时阶段 Trace 与多轮对话历史）
 - OpenAPI：`http://127.0.0.1:8000/docs`
 - 健康检查：`http://127.0.0.1:8000/health`
-- SSE：`POST /api/v1/qa/stream`
-
-完整问答与上传链路读取 `.env` 中的 PostgreSQL 和 Qdrant 地址。Web 静态页面在任何环境都可直接打开；普通问答前需要确认数据库、Qdrant 与种子文档已准备好。
+- SSE：`POST /api/v1/qa/stream`（默认使用 `conversation_multihop` 检索链路）
 
 ## 演示材料
 
@@ -117,6 +120,7 @@ src/atlasops/
   hybrid.py       Weighted RRF
   reranking.py    Lexical fallback 与 CrossEncoder
   query_planning.py / multihop.py / conversation.py
+  config.py / runtime.py / bootstrap.py  .env 自动加载、进程级缓存与一键灌库
   qa.py / citations.py / generation.py
   lifecycle.py    删除、历史版本激活与一致性
   evaluation.py / multihop_evaluation.py / final_evaluation.py
@@ -149,7 +153,7 @@ tests/            单元、集成、安全、UI 与评测测试
 ## 当前边界
 
 - 数据集是原创虚构的小型企业语料，不代表通用领域 benchmark。
-- 生成适配器当前默认使用 extractive fallback；可切换 OpenAI-compatible LLM，但本地尚未接入真实生成 LLM。
+- 生成适配器支持 `extractive` 离线回退与 `openai_compatible` 真实 LLM（默认兼容 DeepSeek 官方 API `deepseek-chat`，开启 JSON 模式并兼容剥离推理模型 `<think>` 标签与跨语种引用校验）。
 - Qdrant 默认测试使用 local/in-memory 模式；生产 PostgreSQL、Qdrant Server 和对象存储部署需进一步压测。
 - 不包含 OCR、多 Agent、自主工具调用、外部工单写入、Kubernetes 或微服务拆分。
 - 成本统计使用端到端墙钟时间作为 GPU 成本代理，不等同于功耗计费或云厂商账单。

@@ -119,3 +119,62 @@ def test_openai_compatible_provider_rejects_non_json_content(
 
     with pytest.raises(GenerationError, match="JSON"):
         provider.generate("Question", EVIDENCE)
+
+
+def test_openai_compatible_provider_strips_think_tags_and_uses_json_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_urlopen(request: object, *, timeout: float) -> FakeResponse:
+        captured["payload"] = json.loads(request.data.decode())
+        return FakeResponse(
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": (
+                                "<think>Check S1 carefully.</think>\n"
+                                '{"answer": "先回滚上一次发布 [S1]。", '
+                                '"citations": [{"source_id": "S1", '
+                                '"quote": "Rollback the previous payment release."}]}'
+                            )
+                        }
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setattr(
+        "atlasops.generation.urllib_request.urlopen",
+        fake_urlopen,
+    )
+    provider = OpenAICompatibleGenerationProvider(
+        base_url="https://api.deepseek.com/v1",
+        model="deepseek-chat",
+        api_key="sk-test",
+    )
+
+    result = provider.generate("出现 502 时应该先做什么？", EVIDENCE)
+
+    assert result.answer == "先回滚上一次发布 [S1]。"
+    assert result.citations[0].quote == "Rollback the previous payment release."
+    assert captured["payload"]["response_format"] == {"type": "json_object"}
+
+
+def test_generation_provider_from_environment_defaults_to_deepseek(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from atlasops.generation import generation_provider_from_environment
+
+    monkeypatch.setenv("ATLASOPS_GENERATION_MODE", "openai_compatible")
+    monkeypatch.delenv("ATLASOPS_LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("ATLASOPS_LLM_MODEL", raising=False)
+    monkeypatch.delenv("ATLASOPS_LLM_API_KEY", raising=False)
+
+    provider = generation_provider_from_environment()
+
+    assert isinstance(provider, OpenAICompatibleGenerationProvider)
+    assert provider.base_url == "https://api.deepseek.com/v1"
+    assert provider.model == "deepseek-chat"
+    assert provider.json_mode is True

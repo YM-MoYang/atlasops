@@ -35,7 +35,8 @@ def test_static_assets_are_local_and_wire_required_endpoints() -> None:
     assert ".evidence-card" in css.text
     assert javascript.status_code == 200
     assert "javascript" in javascript.headers["content-type"]
-    assert "/api/v1/qa/answer" in javascript.text
+    assert "/api/v1/qa/stream" in javascript.text
+    assert "questionHistory" in javascript.text
     assert "focusEvidence" in javascript.text
     assert "https://" not in javascript.text
     assert upload_javascript.status_code == 200

@@ -8,7 +8,12 @@ from dataclasses import dataclass, field, replace
 
 from atlasops.access import UserContext
 from atlasops.citations import CitationValidator, ValidatedCitation
+from atlasops.conversation import (
+    ConversationalRetrievalResult,
+    ConversationalRetrievalService,
+)
 from atlasops.generation import EvidencePassage, GenerationProvider
+from atlasops.multihop import MultiHopRetrievalResult, MultiHopRetrievalService
 from atlasops.retrieval import DenseRetrievalService, RetrievedChunk
 
 
@@ -46,6 +51,9 @@ class AnswerResult:
     retrieved_revision_ids: tuple[str, ...] = ()
     evidence: tuple[AnswerEvidence, ...] = ()
     trace: tuple[TraceSpan, ...] = ()
+    resolved_query: str | None = None
+    resolution: str = "unchanged"
+    routes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -55,10 +63,25 @@ class QAStreamEvent:
     answer: AnswerResult | None = None
 
 
+@dataclass(frozen=True)
+class _RetrievalOutcome:
+    hits: tuple[RetrievedChunk, ...]
+    resolved_query: str | None = None
+    resolution: str = "unchanged"
+    routes: tuple[str, ...] = ()
+    rejected_stale_revisions: int = 0
+    retriever_mode: str = "dense"
+
+
 class GroundedQAService:
     def __init__(
         self,
-        retrieval: DenseRetrievalService,
+        retrieval: (
+            DenseRetrievalService
+            | MultiHopRetrievalService
+            | ConversationalRetrievalService
+            | object
+        ),
         generator: GenerationProvider,
         *,
         max_context_chars: int = 8000,
@@ -76,12 +99,14 @@ class GroundedQAService:
         context: UserContext,
         question: str,
         *,
+        history: tuple[str, ...] | list[str] = (),
         top_k: int = 5,
     ) -> AnswerResult:
         final: AnswerResult | None = None
         for event in self.stream_answer(
             context,
             question,
+            history=history,
             top_k=top_k,
         ):
             if event.event == "answer":
@@ -95,6 +120,7 @@ class GroundedQAService:
         context: UserContext,
         question: str,
         *,
+        history: tuple[str, ...] | list[str] = (),
         top_k: int = 5,
     ) -> Iterator[QAStreamEvent]:
         normalized_question = question.strip()
@@ -104,37 +130,48 @@ class GroundedQAService:
         spans: list[TraceSpan] = []
 
         retrieval_started = time.perf_counter()
-        retrieval_result = self.retrieval.search(
+        outcome = self._run_retrieval(
             context,
             normalized_question,
+            history=history,
             top_k=top_k,
         )
+        retrieval_details: dict[str, object] = {
+            "top_k": top_k,
+            "hits": len(outcome.hits),
+            "revisions": len({hit.revision_id for hit in outcome.hits}),
+            "retriever": outcome.retriever_mode,
+        }
+        if outcome.resolution != "unchanged":
+            retrieval_details["resolution"] = outcome.resolution
+            retrieval_details["resolved_query"] = outcome.resolved_query
+        if outcome.routes:
+            retrieval_details["routes"] = len(outcome.routes)
+        if outcome.rejected_stale_revisions:
+            retrieval_details["rejected_stale_revisions"] = (
+                outcome.rejected_stale_revisions
+            )
         retrieval_span = _span(
             "retrieval",
-            "ok" if retrieval_result.hits else "empty",
+            "ok" if outcome.hits else "empty",
             retrieval_started,
-            {
-                "top_k": top_k,
-                "hits": len(retrieval_result.hits),
-                "revisions": len(
-                    {hit.revision_id for hit in retrieval_result.hits}
-                ),
-            },
+            retrieval_details,
         )
         spans.append(retrieval_span)
         yield QAStreamEvent(event="trace", span=retrieval_span)
         retrieved_revision_ids = tuple(
-            dict.fromkeys(
-                hit.revision_id for hit in retrieval_result.hits
-            )
+            dict.fromkeys(hit.revision_id for hit in outcome.hits)
         )
-        if not retrieval_result.hits:
+        if not outcome.hits:
             yield QAStreamEvent(
                 event="answer",
                 answer=_finalize_answer(
                     self._insufficient(
                         normalized_question,
                         retrieved_revision_ids,
+                        resolved_query=outcome.resolved_query,
+                        resolution=outcome.resolution,
+                        routes=outcome.routes,
                     ),
                     spans,
                     pipeline_started,
@@ -144,10 +181,10 @@ class GroundedQAService:
 
         hit_by_source = {
             f"S{index}": hit
-            for index, hit in enumerate(retrieval_result.hits, start=1)
+            for index, hit in enumerate(outcome.hits, start=1)
         }
         evidence_started = time.perf_counter()
-        evidence = self._build_evidence(retrieval_result.hits, hit_by_source)
+        evidence = self._build_evidence(outcome.hits, hit_by_source)
         evidence_span = _span(
             "evidence_pack",
             "ok" if evidence else "empty",
@@ -167,6 +204,9 @@ class GroundedQAService:
                     self._insufficient(
                         normalized_question,
                         retrieved_revision_ids,
+                        resolved_query=outcome.resolved_query,
+                        resolution=outcome.resolution,
+                        routes=outcome.routes,
                     ),
                     spans,
                     pipeline_started,
@@ -174,9 +214,10 @@ class GroundedQAService:
             )
             return
 
+        question_for_generation = outcome.resolved_query or normalized_question
         generation_started = time.perf_counter()
         try:
-            generated = self.generator.generate(normalized_question, evidence)
+            generated = self.generator.generate(question_for_generation, evidence)
         except Exception as error:
             generation_span = _span(
                 "generation",
@@ -244,6 +285,9 @@ class GroundedQAService:
                             hit_by_source,
                             cited_source_ids=frozenset(),
                         ),
+                        resolved_query=outcome.resolved_query,
+                        resolution=outcome.resolution,
+                        routes=outcome.routes,
                     ),
                     spans,
                     pipeline_started,
@@ -268,10 +312,65 @@ class GroundedQAService:
                         hit_by_source,
                         cited_source_ids=cited_source_ids,
                     ),
+                    resolved_query=outcome.resolved_query,
+                    resolution=outcome.resolution,
+                    routes=outcome.routes,
                 ),
                 spans,
                 pipeline_started,
             ),
+        )
+
+    def _run_retrieval(
+        self,
+        context: UserContext,
+        question: str,
+        *,
+        history: tuple[str, ...] | list[str],
+        top_k: int,
+    ) -> _RetrievalOutcome:
+        if isinstance(self.retrieval, ConversationalRetrievalService):
+            conv: ConversationalRetrievalResult = self.retrieval.search_with_trace(
+                context,
+                question,
+                history=history,
+                top_k=top_k,
+            )
+            return _RetrievalOutcome(
+                hits=conv.retrieval.hits,
+                resolved_query=conv.resolved_query,
+                resolution=conv.resolution,
+                routes=tuple(route.query for route in conv.retrieval.routes),
+                rejected_stale_revisions=len(
+                    conv.retrieval.rejected_stale_revision_ids
+                ),
+                retriever_mode="conversation_multihop",
+            )
+        if isinstance(self.retrieval, MultiHopRetrievalService):
+            mh: MultiHopRetrievalResult = self.retrieval.search_with_trace(
+                context,
+                question,
+                top_k=top_k,
+            )
+            return _RetrievalOutcome(
+                hits=mh.hits,
+                resolved_query=question,
+                resolution="unchanged",
+                routes=tuple(route.query for route in mh.routes),
+                rejected_stale_revisions=len(mh.rejected_stale_revision_ids),
+                retriever_mode="multihop",
+            )
+        result = self.retrieval.search(context, question, top_k=top_k)
+        retriever_mode = (
+            result.hits[0].retriever
+            if result.hits
+            else type(self.retrieval).__name__.lower()
+        )
+        return _RetrievalOutcome(
+            hits=result.hits,
+            resolved_query=question,
+            resolution="unchanged",
+            retriever_mode=retriever_mode,
         )
 
     def _build_evidence(
@@ -329,6 +428,10 @@ class GroundedQAService:
     def _insufficient(
         question: str,
         retrieved_revision_ids: tuple[str, ...] = (),
+        *,
+        resolved_query: str | None = None,
+        resolution: str = "unchanged",
+        routes: tuple[str, ...] = (),
     ) -> AnswerResult:
         return AnswerResult(
             question=question,
@@ -338,6 +441,9 @@ class GroundedQAService:
             model=None,
             validation_errors=("no_retrieval_evidence",),
             retrieved_revision_ids=retrieved_revision_ids,
+            resolved_query=resolved_query,
+            resolution=resolution,
+            routes=routes,
         )
 
 
@@ -367,4 +473,3 @@ def _finalize_answer(
         {"stages": len(spans)},
     )
     return replace(answer, trace=tuple([*spans, total]))
-

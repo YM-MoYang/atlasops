@@ -157,7 +157,14 @@ class CitationValidator:
             if answer_tokens
             else 0.0
         )
-        if not validated or support < self.min_answer_support:
+        answer_has_cjk = bool(CJK_PATTERN.search(answer))
+        quote_has_cjk = any(
+            bool(CJK_PATTERN.search(citation.quote)) for citation in validated
+        )
+        cross_script = bool(validated) and (answer_has_cjk != quote_has_cjk)
+        if not validated or (
+            not cross_script and support < self.min_answer_support
+        ):
             errors.append("answer_not_supported_by_quotes")
 
         if errors:

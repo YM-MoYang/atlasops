@@ -1,31 +1,25 @@
 # AtlasOps 项目正向导读
 
-本文用于从零开始重新理解当前仓库。建议按章节顺序阅读，不要先跳到检索或模型部分，因为当前版本仍在构建数据和安全基础。
+本文用于从零开始重新理解当前仓库。建议按章节顺序阅读：先理解权限与数据模型底座，再顺着摄取、检索、多跳/多轮、问答与 Web UI 逐层展开。
 
 ## 1. 当前版本边界
 
 当前项目已经完成：
 
-- Python 3.12 + uv 工程环境。
-- FastAPI 最小可运行服务。
-- 多租户、用户组、文档版本和有效期的访问控制模型。
-- 双租户合成语料、文档清单、用户清单和 100 道评测题。
-- 数据一致性、ACL 和评测证据合法性测试。
-- SQLAlchemy 文档模型和首个 Alembic 迁移。
-- 上传 API、SHA-256 去重、内容寻址本地存储和 Markdown/TXT/PDF 基础解析。
-- 异步摄取 worker、任务查询/重试、对象存储协议和父子块切分。
-- Dense/Sparse/Hybrid、Cross-Encoder 适配器、阈值校准和四模式对照。
-- ACL 前置过滤 Dense Top-k、parent 展开、无证据状态和安全检索 API。
-- 真实 bge-m3、BM25、Hybrid、CrossEncoder 和 100 题消融基线。
+- Python 3.12 + uv 工程环境、自动 `.env` 加载、进程级模型/Qdrant/DB 缓存与一键灌库（`python -m atlasops.bootstrap`）。
+- FastAPI 完整 REST + SSE 服务与本地无外部 CDN 的 Web UI（聊天、实时 Trace、证据侧栏、引用高亮跳转、文档上传与任务重试）。
+- 多租户、用户组、文档版本和有效期的访问控制模型，以及管理员删除/版本回切一致性。
+- 双租户合成语料、文档清单、用户清单和 150 道评测题（100 Core + 20 MultiHop + 30 Extension）。
+- SQLAlchemy 9 表文档模型和 Alembic 迁移（兼容 PostgreSQL 与本地 SQLite）。
+- 上传 API、SHA-256 去重、内容寻址本地存储、Markdown/TXT/文本型 PDF 解析、父子块切分与异步摄取 worker。
+- 真实 `BAAI/bge-m3` Dense、BM25 Sparse、Weighted RRF Hybrid、`BAAI/bge-reranker-base` Cross-Encoder 重排、确定性多跳与多轮指代解析。
+- Evidence-only 问答、精确 quote/span 与跨语种引用校验、防提示注入转义，支持离线 `extractive` 与 OpenAI 兼容 LLM（默认适配 DeepSeek 官方 API）。
 
-当前项目尚未完成：
+当前项目明确不包含：
 
-- 持久分布式任务队列、自动退避重试和 OCR。
-- 真实生成 LLM 服务、持久 PostgreSQL/Qdrant 部署验证。
-- 多轮对话和流式输出。
-- Web UI。
-
-因此现在的项目不是完整 RAG Demo，而是后续检索和生成所依赖的“安全数据底座”。
+- 持久分布式任务队列、自动退避重试与扫描件 OCR。
+- OIDC 生产单点登录与大规模 PostgreSQL/Qdrant 集群压测。
+- 多 Agent 自主循环与外部业务系统写操作。
 
 ## 2. 框架是怎样创建的
 
@@ -320,7 +314,7 @@ uv sync
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-当前预期结果是 81 个测试通过，Ruff 无错误。真实模型离线评测需要 `uv sync --extra ml` 与本地模型缓存。
+当前预期结果是 117 个测试通过，Ruff 无错误。真实模型离线评测需要 `uv sync --extra ml` 与本地模型缓存。
 
 ### 第三步：理解最小服务
 
@@ -396,5 +390,5 @@ Get-Content .\data\seed\questions.jsonl | ForEach-Object { $_ | ConvertFrom-Json
 
 ## 9. 下一阶段
 
-Day 14 真实模型和 100 题消融已完成；下一步是多轮/多跳证据融合、冲突版本和新增评测题。
+`v1.0.0` 基线与产品链路升级（`Conversation + MultiHop` 在线 QA、SSE 流式 UI、DeepSeek 生成适配与本地零外部服务一键灌库）均已完成；后续可扩展 GitHub Actions CI、OIDC 认证替换与 PostgreSQL/Qdrant 生产部署压测。
 

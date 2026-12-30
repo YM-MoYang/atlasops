@@ -122,3 +122,21 @@ def test_missing_citations_are_rejected() -> None:
     assert result.valid is False
     assert result.errors == ("citations_required",)
 
+
+def test_cross_script_chinese_answer_with_verbatim_english_quote_passes() -> None:
+    result = CitationValidator().validate(
+        answer="发生故障时应立即回滚上一次支付服务发布 [S1]。",
+        citations=(
+            GenerationCitation(
+                source_id="S1",
+                quote="Rollback the previous payment release.",
+            ),
+        ),
+        evidence_by_source=EVIDENCE,
+        hit_by_source=HITS,
+    )
+
+    assert result.valid is True
+    assert result.errors == ()
+    assert result.citations[0].quote == "Rollback the previous payment release."
+
