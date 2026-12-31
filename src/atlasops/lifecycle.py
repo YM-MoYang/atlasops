@@ -52,6 +52,106 @@ class ActivateRevisionResult:
     indexed_chunks: int
 
 
+@dataclass(frozen=True)
+class RevisionSummary:
+    revision_id: str
+    title: str
+    is_current: bool
+    acl_groups: tuple[str, ...]
+    chunk_count: int
+    effective_from: datetime | None
+    effective_to: datetime | None
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class DocumentSummary:
+    tenant_id: str
+    logical_document_id: str
+    title: str
+    current_revision_id: str | None
+    acl_groups: tuple[str, ...]
+    revisions: tuple[RevisionSummary, ...]
+    can_manage: bool
+
+
+def list_accessible_documents(
+    session: Session,
+    context: UserContext,
+) -> tuple[DocumentSummary, ...]:
+    """Return tenant logical documents and revisions authorized for the caller."""
+
+    revisions = list(
+        session.scalars(
+            select(DocumentRevision)
+            .where(DocumentRevision.tenant_id == context.tenant_id)
+            .order_by(
+                DocumentRevision.logical_document_id.asc(),
+                DocumentRevision.is_current.desc(),
+                DocumentRevision.created_at.desc(),
+            )
+        ).all()
+    )
+    if not revisions:
+        return ()
+
+    rev_ids = [r.revision_id for r in revisions]
+    acl_rows = session.execute(
+        select(RevisionAclGroup.revision_id, RevisionAclGroup.group_name).where(
+            RevisionAclGroup.tenant_id == context.tenant_id,
+            RevisionAclGroup.revision_id.in_(rev_ids),
+        )
+    ).all()
+    acl_by_rev: dict[str, set[str]] = {}
+    for rev_id, group_name in acl_rows:
+        acl_by_rev.setdefault(str(rev_id), set()).add(str(group_name))
+
+    chunk_rows = session.execute(
+        select(DocumentChunk.revision_id, func.count(DocumentChunk.chunk_id))
+        .where(
+            DocumentChunk.tenant_id == context.tenant_id,
+            DocumentChunk.revision_id.in_(rev_ids),
+        )
+        .group_by(DocumentChunk.revision_id)
+    ).all()
+    chunks_by_rev = {str(rev_id): int(cnt) for rev_id, cnt in chunk_rows}
+
+    grouped: dict[str, list[RevisionSummary]] = {}
+    for rev in revisions:
+        groups = acl_by_rev.get(rev.revision_id, set())
+        if not context.groups.intersection(groups):
+            continue
+        grouped.setdefault(rev.logical_document_id, []).append(
+            RevisionSummary(
+                revision_id=rev.revision_id,
+                title=rev.title,
+                is_current=rev.is_current,
+                acl_groups=tuple(sorted(groups)),
+                chunk_count=chunks_by_rev.get(rev.revision_id, 0),
+                effective_from=rev.effective_from,
+                effective_to=rev.effective_to,
+                created_at=rev.created_at,
+            )
+        )
+
+    can_manage = context.role is UserRole.TENANT_ADMIN
+    documents: list[DocumentSummary] = []
+    for logical_id, rev_list in grouped.items():
+        current = next((r for r in rev_list if r.is_current), rev_list[0])
+        documents.append(
+            DocumentSummary(
+                tenant_id=context.tenant_id,
+                logical_document_id=logical_id,
+                title=current.title,
+                current_revision_id=current.revision_id if current.is_current else None,
+                acl_groups=current.acl_groups,
+                revisions=tuple(rev_list),
+                can_manage=can_manage,
+            )
+        )
+    return tuple(documents)
+
+
 class DocumentLifecycleService:
     def __init__(
         self,

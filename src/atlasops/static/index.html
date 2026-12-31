@@ -5,11 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="AtlasOps 多租户企业 RAG 知识库：带引用的问答、证据侧栏和文档上传。"
+      content="AtlasOps 多租户企业 RAG 知识库：带引用的流式问答、证据侧栏、文档管理与审计。"
     />
     <title>AtlasOps · Enterprise RAG</title>
     <link rel="stylesheet" href="/static/styles.css" />
     <script src="/static/upload.js" defer></script>
+    <script src="/static/documents.js" defer></script>
     <script src="/static/app.js" defer></script>
   </head>
   <body>
@@ -19,7 +20,7 @@
           <span class="brand-mark" aria-hidden="true">A</span>
           <span>
             <strong>AtlasOps</strong>
-            <small>Enterprise RAG Knowledge Base</small>
+            <small>SRE Evidence Copilot</small>
           </span>
         </a>
 
@@ -27,12 +28,13 @@
           <label class="identity-preset">
             <span>身份预设</span>
             <select id="identityPreset">
-              <option value="tenant-acme|acme-ops-1|all,ops,payments">Acme · Operations</option>
-              <option value="tenant-acme|acme-security-1|all,ops,security">Acme · Security</option>
-              <option value="tenant-acme|acme-sales-1|all,sales">Acme · Sales</option>
-              <option value="tenant-globex|globex-platform-1|all,platform">Globex · Platform</option>
-              <option value="tenant-globex|globex-security-1|all,security">Globex · Security</option>
-              <option value="tenant-globex|globex-finance-1|all,finance">Globex · Finance</option>
+              <option value="tenant-acme|acme-ops-1|all,ops,payments|tenant_admin">Acme · Ops Admin</option>
+              <option value="tenant-acme|acme-ops-1|all,ops,payments|employee">Acme · Operations</option>
+              <option value="tenant-acme|acme-security-1|all,ops,security|tenant_admin">Acme · Security Admin</option>
+              <option value="tenant-acme|acme-sales-1|all,sales|employee">Acme · Sales</option>
+              <option value="tenant-globex|globex-platform-1|all,platform|employee">Globex · Platform</option>
+              <option value="tenant-globex|globex-security-1|all,security|tenant_admin">Globex · Security Admin</option>
+              <option value="tenant-globex|globex-finance-1|all,finance|employee">Globex · Finance</option>
               <option value="custom">自定义</option>
             </select>
           </label>
@@ -47,6 +49,13 @@
           <label class="groups-field">
             <span>Groups</span>
             <input id="userGroups" value="all,ops,payments" autocomplete="off" />
+          </label>
+          <label>
+            <span>Role</span>
+            <select id="userRole">
+              <option value="tenant_admin" selected>tenant_admin</option>
+              <option value="employee">employee</option>
+            </select>
           </label>
         </div>
 
@@ -66,9 +75,13 @@
               <span class="nav-icon">↥</span>
               <span>文档上传</span>
             </button>
+            <button class="nav-item" data-view="documents" type="button">
+              <span class="nav-icon">⊞</span>
+              <span>文档管理</span>
+            </button>
           </nav>
           <div class="rail-note">
-            <span class="eyebrow">LOCAL-FIRST</span>
+            <span class="eyebrow">SRE COPILOT</span>
             <p>检索结果先通过租户、ACL 与版本校验，再进入证据上下文。</p>
           </div>
         </aside>
@@ -79,9 +92,9 @@
               <section class="chat-panel">
                 <header class="panel-header">
                   <div>
-                    <span class="eyebrow">GROUNDED QA</span>
+                    <span class="eyebrow">GROUNDED STREAMING QA</span>
                     <h1 id="chatTitle">企业知识问答</h1>
-                    <p>回答仅基于当前身份可访问的文档证据。</p>
+                    <p>基于当前身份 ACL 过滤检索，支持原生流式生成、多轮消解与对话持久化。</p>
                   </div>
                   <button class="ghost-button" id="clearChat" type="button">清空对话</button>
                 </header>
@@ -93,8 +106,8 @@
                       <div class="message-meta"><strong>AtlasOps</strong><span>Grounded assistant</span></div>
                       <p>你好，我可以检索当前租户下的制度、手册和运维文档，并返回可验证的引用。</p>
                       <div class="prompt-grid">
-                        <button type="button" class="prompt-card" data-question="How long are Acme production backups retained?">
-                          Acme 备份保留多久？
+                        <button type="button" class="prompt-card" data-question="Acme 生产环境备份保留多久？">
+                          Acme 生产环境备份保留多久？
                         </button>
                         <button type="button" class="prompt-card" data-question="What priority should be assigned when the Payment API has sustained 502 errors?">
                           Payment API 502 应定级为什么？
@@ -200,6 +213,36 @@
                 </div>
                 <div id="uploadResult" class="upload-result" hidden></div>
               </section>
+            </div>
+          </section>
+
+          <section class="view" id="documentsView" aria-labelledby="documentsTitle">
+            <div class="docs-layout">
+              <section class="docs-panel">
+                <header class="panel-header">
+                  <div>
+                    <span class="eyebrow">LIFECYCLE &amp; VERSIONS</span>
+                    <h1 id="documentsTitle">文档与版本管理</h1>
+                    <p>仅展示当前租户与 ACL 组有权访问的文档；管理员可回切历史版本、删除文档或对账索引。</p>
+                  </div>
+                  <div class="panel-actions">
+                    <button class="ghost-button" id="reconcileIndex" type="button">对账索引</button>
+                    <button class="ghost-button" id="refreshDocs" type="button">刷新列表</button>
+                  </div>
+                </header>
+                <div class="docs-list" id="documentsList"></div>
+              </section>
+
+              <aside class="audit-panel" aria-labelledby="auditTitle">
+                <header class="evidence-header">
+                  <div>
+                    <span class="eyebrow">COMPLIANCE</span>
+                    <h2 id="auditTitle">租户审计日志</h2>
+                  </div>
+                  <button class="ghost-button" id="refreshAudit" type="button">刷新</button>
+                </header>
+                <div class="audit-list" id="auditList"></div>
+              </aside>
             </div>
           </section>
         </main>

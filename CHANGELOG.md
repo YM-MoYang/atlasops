@@ -2,6 +2,21 @@
 
 All notable changes to AtlasOps are documented in this file.
 
+## [2.0.0] - 2026-12-31
+
+### Added
+
+- ACL-filtered document and revision tree API (`GET /api/v1/documents`, `list_accessible_documents` in `src/atlasops/lifecycle.py`) ensuring zero metadata leakage across tenants or unauthorized ACL groups.
+- Web UI Document Management & Compliance panel (`src/atlasops/static/documents.js`, `index.html`, `styles.css`): tenant-scoped document/revision list, historical revision rollback (`activate`), document deletion, on-demand DB-to-Qdrant reconciliation, and live tenant audit log viewer.
+- Role selector (`employee` / `tenant_admin`) in the Web UI identity bar and identity-scoped persistent chat history (`localStorage` isolated per `tenant::user`).
+- Real browser CDP E2E verification and live WebM recorder (`scripts/e2e_browser_verify.mjs`) executing 6 end-to-end assertions against live `uvicorn + SQLite + Qdrant + CUDA bge-m3/reranker + DeepSeek`.
+- Replaced the simulated `v1.0.0` Canvas animation in `docs/demo.webm` with a genuine 1280×720 VP9 live recording (2,174 frames, 2.49 MB) captured during real E2E execution; updated `docs/demo-script.md` and added `docs/release-notes-v2.0.0.md`.
+
+### Verified
+
+- 140 automated tests passing (`pytest`), Ruff clean, all 3 frontend JS files (`app.js`, `upload.js`, `documents.js`) syntax-checked, and `uv lock --check` passing.
+- 6 / 6 real live browser E2E checks passed (health, Chinese native streaming QA + `[S1]` citation highlight, Chinese multi-turn coreference, reload chat persistence, `Acme · Sales` ACL refusal, and Document Management reconcile + audit log).
+
 ## [1.3.0] - 2026-12-31
 
 ### Added

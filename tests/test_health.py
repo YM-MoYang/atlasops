@@ -9,5 +9,5 @@ def test_health() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "service": "atlasops"}
-    assert __version__ == "1.3.0"
-    assert app.version == "1.3.0"
+    assert __version__ == "2.0.0"
+    assert app.version == "2.0.0"

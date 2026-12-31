@@ -1,100 +1,23 @@
-# AtlasOps v1.0.0 演示脚本
+# AtlasOps v2.0.0 真实实机演示与浏览器 E2E 说明
 
-视频文件：[demo.webm](demo.webm)
+`docs/demo.webm`（`1280×720`、`VP9`、2,174 帧、约 2.49 MB）为 **真实运行后端 + 真实本地 CUDA 模型 + 真实 DeepSeek API + 真实无头 Edge CDP 浏览器** 自动执行端到端测试时同步录制的实机画面（已彻底替换 `v1.0.0` 的 Canvas 模拟动画）。
 
-规格：
+## 录屏与 E2E 覆盖的 6 个真实场景
 
-```text
-1280 × 720
-约 25 秒
-WebM / VP9
-本地静音演示
-```
+1. **服务在线检查（`load_app_and_health`）**：访问真实 `http://127.0.0.1:8011/`，校验右上角绿点 `服务在线`。
+2. **中文原生流式问答 + 引用跳转高亮（`chinese_streaming_qa_and_citation_jump`）**：`Acme · Ops Admin` 提问“Acme 生产环境备份保留多久？”，真实 `deepseek-chat` 原生流式输出带 `[S1]` 标记的中文答案（展示真实 `TTFT`、`total_tokens` 与阶段耗时），点击 `[S1]` 定位右侧证据卡并高亮英文原句 `<mark>`。
+3. **中文多轮指代消解（`chinese_multiturn_coreference`）**：追问“它的恢复演练周期是多久？”，展示 `多轮消解` 改写结果并准确返回季度恢复演练结论与引用。
+4. **刷新页面对话持久化（`chat_history_persists_across_reload`）**：触发真实浏览器 `Page.reload`，验证当前 `(tenant, user)` 会话的 2 轮对话自动恢复。
+5. **多租户 ACL 权限拒答（`acl_refusal_as_acme_sales`）**：顶部身份切换为 `Acme · Sales`（自动隔离并切换会话），再问同一问题返回 `证据不足 · 已拒答` 且证据数 `0`。
+6. **文档管理、索引对账与审计日志（`document_management_reconcile_and_audit_log`）**：切回 `Acme · Ops Admin` 进入「文档管理」页，查看 4 篇逻辑文档 / 5 个版本（含 `acme-token-policy` 当前 `r2` 与历史 `r1`），点击「对账索引」并在右侧「租户审计日志」实时展示 `reconcile_index` 留痕。
 
-## 0:00–0:04 项目定位
+## 复现命令
 
-画面：AtlasOps v1.0.0 标题、能力标签。
-
-旁白：
-
-> AtlasOps 是一个面向研发运维团队的多租户企业 RAG 知识库。项目坚持 local-first、可复现、可审计，不包含自主 Agent 或外部工具写操作。
-
-## 0:04–0:13 问答、证据与 Trace
-
-画面：Web UI 聊天页面。
-
-演示问题：
-
-```text
-How long are Acme production backups retained?
-```
-
-画面依次展示：
-
-1. 用户问题气泡。
-2. Grounded QA 回答状态。
-3. 回答：`Production backups are retained for 35 days.`
-4. 引用编号 `S1` 与证据卡。
-5. `Acme Production Backup Policy` 原文高亮。
-6. 阶段耗时：retrieval、evidence pack、citation validation。
-7. 右侧未引用证据 `S2` 与引用契约。
-
-旁白：
-
-> 回答只能使用当前身份可访问且通过 current revision 复核的证据。引用可以回到具体文档、版本、页码和原文 span。提示注入内容会经过 XML 转义，不能伪造 system 指令。
-
-## 0:13–0:20 文档上传与增量发布
-
-画面：上传页面。
-
-字段：
-
-```text
-文件: payment-502-playbook.md
-逻辑文档 ID: acme-payment-502
-标题: Payment API 502 Playbook
-ACL: ops, payments
-```
-
-状态动画：
-
-```text
-queued -> running -> succeeded
-```
-
-旁白：
-
-> 新 revision 上传后进入异步摄取，完成解析和父子块切分。发布前会再次检查 current 状态，再原子替换 Dense 索引；旧任务晚到不会覆盖新版本。失败任务会显示 error_message 并支持重试。
-
-## 0:20–0:25 最终评测与发布
-
-画面：最终指标卡。
-
-```text
-150 questions
-Recall@5    0.9244
-nDCG@5      0.9287
-MRR         0.9538
-Forbidden / stale leak  0
-No-answer refusal       1.000
-Permission refusal      1.000
-External API cost       $0
-110 automated tests
-```
-
-旁白：
-
-> 最终 150 题真实模型评测中，安全泄露为零，外部 API 成本为零。项目已发布 v1.0.0，包含真实模型、Web UI、SSE Trace、完整评测和可复现文档。
-
-## 现场演示替代步骤
-
-如果需要在本地实时演示，而不是播放视频：
+脚本位置：[scripts/e2e_browser_verify.mjs](../scripts/e2e_browser_verify.mjs)。先启动 `uvicorn atlasops.main:app --port 8011` 与带 `--remote-debugging-port=9231` 的 Edge/Chrome，再运行：
 
 ```powershell
-uv sync
-uv run python -m atlasops.final_evaluation --embedding-mode feature_hash
-uv run pytest
-uv run uvicorn atlasops.main:app --reload
+$env:ATLASOPS_E2E_URL = "http://127.0.0.1:8011"
+$env:ATLASOPS_CDP_URL = "http://127.0.0.1:9231"
+$env:ATLASOPS_DEMO_OUT = "D:\AtlasOps\docs\demo.webm"
+node scripts/e2e_browser_verify.mjs
 ```
-
-然后打开 `http://127.0.0.1:8000/`。

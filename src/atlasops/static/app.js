@@ -1,7 +1,8 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "atlasops.identity.v1";
+  const STORAGE_KEY = "atlasops.identity.v2";
+  const CHAT_STORAGE_PREFIX = "atlasops.chat.v2::";
   const MAX_HISTORY = 10;
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -11,6 +12,7 @@
     tenant: $("#tenantId"),
     user: $("#userId"),
     groups: $("#userGroups"),
+    role: $("#userRole"),
     connection: $("#connectionChip"),
     views: $$(".view"),
     navItems: $$(".nav-item"),
@@ -28,6 +30,8 @@
 
   const initialWelcome = elements.messages.innerHTML;
   let questionHistory = [];
+  let savedTurns = [];
+  let docsController = null;
 
   function escapeHtml(value) {
     return String(value ?? "")
@@ -53,6 +57,7 @@
     const tenant = elements.tenant.value.trim();
     const user = elements.user.value.trim();
     const groups = elements.groups.value.trim();
+    const role = elements.role?.value || "employee";
     if (!tenant || !user) {
       throw new Error("请先填写 Tenant 和 User 开发身份。");
     }
@@ -60,7 +65,53 @@
       "X-Atlas-Tenant-Id": tenant,
       "X-Atlas-User-Id": user,
       "X-Atlas-Groups": groups,
+      "X-Atlas-Role": role,
     };
+  }
+
+  function chatStorageKey() {
+    return `${CHAT_STORAGE_PREFIX}${elements.tenant.value.trim()}::${elements.user.value.trim()}`;
+  }
+
+  function persistChat() {
+    try {
+      localStorage.setItem(
+        chatStorageKey(),
+        JSON.stringify({
+          history: questionHistory.slice(-MAX_HISTORY),
+          turns: savedTurns.slice(-MAX_HISTORY),
+        }),
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }
+
+  function restoreChatForIdentity() {
+    elements.messages.innerHTML = initialWelcome;
+    elements.evidenceList.replaceChildren();
+    elements.evidenceEmpty.hidden = false;
+    elements.evidenceCount.textContent = "0";
+    questionHistory = [];
+    savedTurns = [];
+    try {
+      const raw = localStorage.getItem(chatStorageKey());
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.turns)) return;
+      questionHistory = Array.isArray(parsed.history) ? parsed.history.slice(-MAX_HISTORY) : [];
+      savedTurns = parsed.turns.slice(-MAX_HISTORY);
+      for (const turn of savedTurns) {
+        addUserMessage(turn.question);
+        const article = createStreamingMessage();
+        finalizeMessage(article, turn.answer);
+      }
+      if (savedTurns.length) {
+        renderEvidence(savedTurns[savedTurns.length - 1].answer);
+      }
+    } catch {
+      localStorage.removeItem(chatStorageKey());
+    }
   }
 
   async function apiRequest(url, options = {}) {
@@ -98,6 +149,7 @@
       tenant: elements.tenant.value.trim(),
       user: elements.user.value.trim(),
       groups: elements.groups.value.trim(),
+      role: elements.role?.value || "employee",
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   }
@@ -110,6 +162,7 @@
       elements.tenant.value = saved.tenant || "tenant-acme";
       elements.user.value = saved.user || "acme-ops-1";
       elements.groups.value = saved.groups || "all,ops,payments";
+      if (elements.role && saved.role) elements.role.value = saved.role;
     } catch {
       localStorage.removeItem(STORAGE_KEY);
     }
@@ -118,12 +171,14 @@
   function applyPreset() {
     const value = elements.preset.value;
     if (value === "custom") return;
-    const [tenant, user, groups] = value.split("|");
+    const [tenant, user, groups, role] = value.split("|");
     elements.tenant.value = tenant;
     elements.user.value = user;
     elements.groups.value = groups;
-    questionHistory = [];
+    if (elements.role && role) elements.role.value = role;
     saveIdentity();
+    restoreChatForIdentity();
+    docsController?.refresh();
   }
 
   function setView(name) {
@@ -134,6 +189,7 @@
       item.classList.toggle("is-active", item.dataset.view === name);
     });
     if (name === "chat") window.setTimeout(() => elements.input.focus(), 50);
+    if (name === "documents") docsController?.refresh();
   }
 
   function scrollMessages() {
@@ -409,9 +465,12 @@
       if (streamError) throw new Error(streamError);
       if (!finalAnswer) throw new Error("未收到完整回答事件。");
       questionHistory.push(question);
+      savedTurns.push({ question, answer: finalAnswer });
       if (questionHistory.length > MAX_HISTORY) {
         questionHistory = questionHistory.slice(-MAX_HISTORY);
+        savedTurns = savedTurns.slice(-MAX_HISTORY);
       }
+      persistChat();
     } catch (error) {
       finalizeMessage(article, {
         status: "request_failed",
@@ -434,17 +493,22 @@
     elements.evidenceEmpty.hidden = false;
     elements.evidenceCount.textContent = "0";
     questionHistory = [];
+    savedTurns = [];
+    localStorage.removeItem(chatStorageKey());
   }
 
   function bindEvents() {
     elements.preset.addEventListener("change", applyPreset);
-    [elements.tenant, elements.user, elements.groups].forEach((input) => {
-      input.addEventListener("input", () => {
-        elements.preset.value = "custom";
-        questionHistory = [];
-        saveIdentity();
+    [elements.tenant, elements.user, elements.groups, elements.role]
+      .filter(Boolean)
+      .forEach((input) => {
+        input.addEventListener("change", () => {
+          elements.preset.value = "custom";
+          saveIdentity();
+          restoreChatForIdentity();
+          docsController?.refresh();
+        });
       });
-    });
     elements.navItems.forEach((item) => {
       item.addEventListener("click", () => setView(item.dataset.view));
     });
@@ -481,4 +545,6 @@
     setView,
   });
   window.AtlasUpload.init();
+  docsController = window.AtlasDocuments?.init() || null;
+  restoreChatForIdentity();
 })();

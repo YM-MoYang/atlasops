@@ -46,3 +46,4 @@ jobs:
         run: |
           node --check src/atlasops/static/app.js
           node --check src/atlasops/static/upload.js
+          node --check src/atlasops/static/documents.js

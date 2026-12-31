@@ -413,3 +413,67 @@ def test_readyz_metrics_and_container_manifests(
     ci = (PROJECT_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "uv run pytest" in ci
     assert "uv run ruff check ." in ci
+
+
+def test_list_documents_enforces_tenant_and_acl_isolation() -> None:
+    session = _make_memory_db()
+    try:
+        _seed_tenant_doc(
+            session,
+            tenant_id="tenant-a",
+            logical_id="doc-ops",
+            revision_id="rev-ops-1",
+            content="Ops policy v1.",
+            is_current=False,
+        )
+        _seed_tenant_doc(
+            session,
+            tenant_id="tenant-a",
+            logical_id="doc-ops",
+            revision_id="rev-ops-2",
+            content="Ops policy v2.",
+            is_current=True,
+        )
+        _seed_tenant_doc(
+            session,
+            tenant_id="tenant-b",
+            logical_id="doc-other",
+            revision_id="rev-other-1",
+            content="Tenant B secret.",
+            is_current=True,
+        )
+        app.dependency_overrides[get_session] = lambda: session
+        client = TestClient(app)
+        try:
+            ops_admin = client.get(
+                "/api/v1/documents",
+                headers={
+                    "X-Atlas-Tenant-Id": "tenant-a",
+                    "X-Atlas-User-Id": "admin-1",
+                    "X-Atlas-Groups": "ops",
+                    "X-Atlas-Role": "tenant_admin",
+                },
+            )
+            assert ops_admin.status_code == 200
+            docs = ops_admin.json()
+            assert len(docs) == 1
+            assert docs[0]["logical_document_id"] == "doc-ops"
+            assert docs[0]["can_manage"] is True
+            assert len(docs[0]["revisions"]) == 2
+            assert docs[0]["revisions"][0]["is_current"] is True
+
+            sales_user = client.get(
+                "/api/v1/documents",
+                headers={
+                    "X-Atlas-Tenant-Id": "tenant-a",
+                    "X-Atlas-User-Id": "sales-1",
+                    "X-Atlas-Groups": "sales",
+                    "X-Atlas-Role": "employee",
+                },
+            )
+            assert sales_user.status_code == 200
+            assert sales_user.json() == []
+        finally:
+            app.dependency_overrides.clear()
+    finally:
+        session.close()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
@@ -25,6 +26,7 @@ from atlasops.lifecycle import (
     DocumentLifecycleError,
     DocumentLifecycleService,
     DocumentNotFoundError,
+    list_accessible_documents,
 )
 from atlasops.metrics import METRICS
 from atlasops.parsing import ParseError, UnsupportedFileType
@@ -63,6 +65,60 @@ class ActivateRevisionResponse(BaseModel):
     revision_id: str
     previous_revision_id: str | None
     indexed_chunks: int
+
+
+class RevisionSummaryResponse(BaseModel):
+    revision_id: str
+    title: str
+    is_current: bool
+    acl_groups: list[str]
+    chunk_count: int
+    effective_from: datetime | None
+    effective_to: datetime | None
+    created_at: datetime
+
+
+class DocumentSummaryResponse(BaseModel):
+    tenant_id: str
+    logical_document_id: str
+    title: str
+    current_revision_id: str | None
+    acl_groups: list[str]
+    revisions: list[RevisionSummaryResponse]
+    can_manage: bool
+
+
+@router.get("", response_model=list[DocumentSummaryResponse])
+def list_documents(
+    context: Annotated[UserContext, Depends(get_user_context)],
+    session: Annotated[Session, Depends(get_session)],
+) -> list[DocumentSummaryResponse]:
+    enforce_rate_limit(context, scope="documents")
+    items = list_accessible_documents(session, context)
+    return [
+        DocumentSummaryResponse(
+            tenant_id=doc.tenant_id,
+            logical_document_id=doc.logical_document_id,
+            title=doc.title,
+            current_revision_id=doc.current_revision_id,
+            acl_groups=list(doc.acl_groups),
+            revisions=[
+                RevisionSummaryResponse(
+                    revision_id=rev.revision_id,
+                    title=rev.title,
+                    is_current=rev.is_current,
+                    acl_groups=list(rev.acl_groups),
+                    chunk_count=rev.chunk_count,
+                    effective_from=rev.effective_from,
+                    effective_to=rev.effective_to,
+                    created_at=rev.created_at,
+                )
+                for rev in doc.revisions
+            ],
+            can_manage=doc.can_manage,
+        )
+        for doc in items
+    ]
 
 
 @router.post("/uploads", response_model=UploadResponse, status_code=201)

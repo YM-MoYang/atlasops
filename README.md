@@ -1,6 +1,6 @@
 # AtlasOps
 
-> 多租户、可引用溯源、可评测、可审计的企业 RAG 知识库 · **v1.3.0**
+> 多租户、可引用溯源、可评测、可审计的企业 RAG 知识库 / SRE Evidence Copilot · **v2.0.0**
 
 AtlasOps 是一个可完整复刻的研发运维 RAG 项目：覆盖文档上传与生命周期管理、租户和 ACL 隔离、Dense + BM25 混合检索、Cross-Encoder 重排、确定性多跳/多轮检索、证据融合、引用校验、SSE Trace、Web UI 和 150 题离线评测。
 
@@ -18,7 +18,7 @@ AtlasOps 是一个可完整复刻的研发运维 RAG 项目：覆盖文档上传
 | 检索 | bge-m3 Dense、BM25 Sparse、Weighted RRF、bge-reranker-base Cross-Encoder |
 | 多跳与多轮 | 规则查询拆解、多路召回、chunk 去重、证据分组、代词/省略问法解析 |
 | 可信回答 | evidence-only prompt、结构化引用、精确 quote span 校验、无证据拒答 |
-| Web 产品 | 聊天、证据侧栏、引用跳转与原文高亮、文档上传、摄取状态与重试 |
+| Web 产品 | 原生 SSE 流式聊天、证据侧栏、引用高亮跳转、按身份持久化对话历史、文档上传、文档与版本树管理、索引对账与审计日志 |
 | 可观测性 | SSE 阶段事件、TTFT/Token 统计、`/readyz` 就绪探针、`/metrics` Prometheus 指标、审计日志 |
 | 生产运维 | HS256 JWT 鉴权、滑动窗口限流、BM25 指纹缓存、持久 Worker、DB↔Qdrant 对账、Docker Compose、GitHub Actions CI |
 | 评测 | 150 题、Recall/nDCG/MRR、完整证据覆盖、拒答、ACL/旧版本泄露、p50/p95、成本统计 |
@@ -75,8 +75,8 @@ uv run python -m atlasops.final_evaluation `
 
 当前仓库验证结果：
 
-- `139 passed`
-- Ruff 无错误、GitHub Actions CI 回归门禁
+- `140 passed`（+ `6/6` 真实浏览器 E2E 通过）
+- Ruff 无错误、GitHub Actions CI 全绿门禁
 - 150 题最终模式 Recall@5 `0.9244`
 - 公开 BEIR `SciFact` nDCG@10 `0.7220`、CANARD Recall@5 +17.33pp、外部 Wikipedia 30 题引用校验 `1.000`
 - 36 题真实 DeepSeek 端到端引用校验通过率 `1.000`、12/12 红队全部防御
@@ -122,10 +122,10 @@ uv run uvicorn atlasops.main:app --host 127.0.0.1 --port 8000
 - 健康检查：`http://127.0.0.1:8000/health`
 - SSE：`POST /api/v1/qa/stream`（默认使用 `conversation_multihop` 检索链路）
 
-## 演示材料
+## 演示材料（真实实机录屏）
 
-- 演示视频：[docs/demo.webm](docs/demo.webm)
-- 演示脚本与旁白：[docs/demo-script.md](docs/demo-script.md)
+- 真实实机 E2E 演示视频：[docs/demo.webm](docs/demo.webm)（1280×720 VP9，真实后端 + CUDA + DeepSeek 实时录制）
+- 演示与 E2E 复现说明：[docs/demo-script.md](docs/demo-script.md)、[scripts/e2e_browser_verify.mjs](scripts/e2e_browser_verify.mjs)
 - 界面说明：[docs/ui.md](docs/ui.md)
 - 干净克隆步骤：[docs/clean-clone.md](docs/clean-clone.md)
 
@@ -184,7 +184,7 @@ tests/            单元、集成、安全、UI 与评测测试
 
 ## 版本
 
-当前版本：`1.3.0`
+当前版本：`2.0.0`
 
-发布说明：[CHANGELOG.md](CHANGELOG.md)、[v1.3.0 Release Notes](docs/release-notes-v1.3.0.md)
+发布说明：[CHANGELOG.md](CHANGELOG.md)、[v2.0.0 Release Notes](docs/release-notes-v2.0.0.md)
 
