@@ -1,7 +1,8 @@
-"""Database metadata and ORM models for AtlasOps."""
+"""Database models and session exports."""
 
 from atlasops.db.base import Base
 from atlasops.db.models import (
+    AuditLog,
     DocumentChunk,
     DocumentRevision,
     IngestionJob,
@@ -15,6 +16,7 @@ from atlasops.db.models import (
 )
 
 __all__ = [
+    "AuditLog",
     "Base",
     "DocumentChunk",
     "DocumentRevision",

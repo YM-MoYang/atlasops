@@ -39,7 +39,9 @@ from atlasops.runtime import (
     get_shared_qdrant_client,
 )
 from atlasops.sparse import SparseRetrievalService
+from atlasops.sparse_cache import get_cached_sparse_service
 from atlasops.storage import LocalObjectStore
+from atlasops.worker import DatabaseJobDispatcher
 
 
 class BackgroundJobDispatcher:
@@ -70,6 +72,9 @@ def get_object_store() -> LocalObjectStore:
 
 
 def get_job_dispatcher(background_tasks: BackgroundTasks) -> JobDispatcher:
+    mode = os.getenv("ATLASOPS_DISPATCHER_MODE", "background").strip().lower()
+    if mode == "database":
+        return DatabaseJobDispatcher()
     return BackgroundJobDispatcher(
         background_tasks,
         database_url=get_database_url(),
@@ -142,7 +147,7 @@ def get_sparse_retrieval_service(
     profile = profile_for_embedding_mode(
         os.getenv("ATLASOPS_EMBEDDING_MODE", "feature_hash")
     )
-    return SparseRetrievalService.from_session(
+    return get_cached_sparse_service(
         session,
         minimum_score=float(
             os.getenv(

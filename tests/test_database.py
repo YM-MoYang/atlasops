@@ -99,6 +99,7 @@ def test_initial_migration_creates_document_schema(migrated_engine: Engine) -> N
     tables = set(inspect(migrated_engine).get_table_names())
 
     assert {
+        "audit_logs",
         "document_chunks",
         "document_revisions",
         "documents",

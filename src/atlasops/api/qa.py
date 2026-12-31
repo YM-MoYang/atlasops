@@ -14,12 +14,14 @@ from atlasops.access import UserContext
 from atlasops.api.auth import get_user_context
 from atlasops.api.dependencies import get_qa_service
 from atlasops.citations import ValidatedCitation
+from atlasops.metrics import METRICS
 from atlasops.qa import (
     AnswerEvidence,
     AnswerResult,
     GroundedQAService,
     TraceSpan,
 )
+from atlasops.rate_limit import enforce_rate_limit
 
 router = APIRouter(prefix="/api/v1/qa", tags=["qa"])
 
@@ -164,6 +166,8 @@ def answer_question(
     context: Annotated[UserContext, Depends(get_user_context)],
     service: Annotated[GroundedQAService, Depends(get_qa_service)],
 ) -> AnswerResponse:
+    enforce_rate_limit(context, scope="qa")
+    started = time.perf_counter()
     try:
         result = service.answer(
             context,
@@ -173,6 +177,8 @@ def answer_question(
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    METRICS.inc("atlasops_qa_requests_total", status=result.status, mode="sync")
+    METRICS.observe("atlasops_qa_latency_ms", (time.perf_counter() - started) * 1000)
     return _answer_response(result)
 
 
@@ -225,17 +231,22 @@ def _stream_events(
                 "answer",
                 _answer_response(event.answer).model_dump(mode="json"),
             )
+            elapsed_ms = round((time.perf_counter() - started) * 1000, 3)
+            METRICS.inc(
+                "atlasops_qa_requests_total",
+                status=event.answer.status,
+                mode="stream",
+            )
+            METRICS.observe("atlasops_qa_latency_ms", elapsed_ms)
             yield _sse(
                 "done",
                 {
                     "status": "complete",
-                    "duration_ms": round(
-                        (time.perf_counter() - started) * 1000,
-                        3,
-                    ),
+                    "duration_ms": elapsed_ms,
                 },
             )
     except Exception as error:
+        METRICS.inc("atlasops_qa_requests_total", status="error", mode="stream")
         yield _sse(
             "error",
             {
@@ -261,6 +272,7 @@ def stream_question(
     context: Annotated[UserContext, Depends(get_user_context)],
     service: Annotated[GroundedQAService, Depends(get_qa_service)],
 ) -> StreamingResponse:
+    enforce_rate_limit(context, scope="qa")
     if not request.question.strip():
         raise HTTPException(status_code=422, detail="question must not be blank")
     return StreamingResponse(

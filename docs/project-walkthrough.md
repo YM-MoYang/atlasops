@@ -314,7 +314,7 @@ uv sync
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-当前预期结果是 132 个测试通过，Ruff 无错误。真实模型离线评测需要 `uv sync --extra ml` 与本地模型缓存。
+当前预期结果是 139 个测试通过，Ruff 无错误。真实模型离线评测需要 `uv sync --extra ml` 与本地模型缓存。
 
 ### 第三步：理解最小服务
 

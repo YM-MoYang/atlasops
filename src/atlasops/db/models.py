@@ -308,3 +308,38 @@ class IngestionJob(Base):
         ),
         CheckConstraint("attempts >= 0", name="attempts_is_non_negative"),
     )
+
+
+class AuditLog(Base):
+    """Immutable tenant-scoped audit trail for uploads, lifecycle, and QA."""
+
+    __tablename__ = "audit_logs"
+
+    audit_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    user_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    role: Mapped[UserRole] = mapped_column(
+        USER_ROLE_COLUMN,
+        nullable=False,
+        default=UserRole.EMPLOYEE,
+        server_default=UserRole.EMPLOYEE.value,
+    )
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_id: Mapped[str] = mapped_column(String(180), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(32), nullable=False)
+    details: Mapped[dict[str, object]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    __table_args__ = (
+        Index("ix_audit_logs_tenant_created", "tenant_id", "created_at"),
+        Index("ix_audit_logs_tenant_action", "tenant_id", "action"),
+    )

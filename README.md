@@ -1,6 +1,6 @@
 # AtlasOps
 
-> 多租户、可引用溯源、可评测、可审计的企业 RAG 知识库 · **v1.2.0**
+> 多租户、可引用溯源、可评测、可审计的企业 RAG 知识库 · **v1.3.0**
 
 AtlasOps 是一个可完整复刻的研发运维 RAG 项目：覆盖文档上传与生命周期管理、租户和 ACL 隔离、Dense + BM25 混合检索、Cross-Encoder 重排、确定性多跳/多轮检索、证据融合、引用校验、SSE Trace、Web UI 和 150 题离线评测。
 
@@ -19,7 +19,8 @@ AtlasOps 是一个可完整复刻的研发运维 RAG 项目：覆盖文档上传
 | 多跳与多轮 | 规则查询拆解、多路召回、chunk 去重、证据分组、代词/省略问法解析 |
 | 可信回答 | evidence-only prompt、结构化引用、精确 quote span 校验、无证据拒答 |
 | Web 产品 | 聊天、证据侧栏、引用跳转与原文高亮、文档上传、摄取状态与重试 |
-| 可观测性 | SSE 阶段事件、retrieval/evidence/generation/validation 耗时、摄取 duration_ms |
+| 可观测性 | SSE 阶段事件、TTFT/Token 统计、`/readyz` 就绪探针、`/metrics` Prometheus 指标、审计日志 |
+| 生产运维 | HS256 JWT 鉴权、滑动窗口限流、BM25 指纹缓存、持久 Worker、DB↔Qdrant 对账、Docker Compose、GitHub Actions CI |
 | 评测 | 150 题、Recall/nDCG/MRR、完整证据覆盖、拒答、ACL/旧版本泄露、p50/p95、成本统计 |
 
 ## 最终评测结果
@@ -74,8 +75,8 @@ uv run python -m atlasops.final_evaluation `
 
 当前仓库验证结果：
 
-- `132 passed`
-- Ruff 无错误
+- `139 passed`
+- Ruff 无错误、GitHub Actions CI 回归门禁
 - 150 题最终模式 Recall@5 `0.9244`
 - 公开 BEIR `SciFact` nDCG@10 `0.7220`、CANARD Recall@5 +17.33pp、外部 Wikipedia 30 题引用校验 `1.000`
 - 36 题真实 DeepSeek 端到端引用校验通过率 `1.000`、12/12 红队全部防御
@@ -168,6 +169,7 @@ tests/            单元、集成、安全、UI 与评测测试
 - 多跳与多轮：[multihop-retrieval.md](docs/multihop-retrieval.md)、[multihop-evaluation.md](docs/multihop-evaluation.md)
 - 问答与引用：[qa-api.md](docs/qa-api.md)、[citation-validation.md](docs/citation-validation.md)
 - 流式与 Trace：[streaming-trace.md](docs/streaming-trace.md)
+- 生产部署与安全审计：[production-deployment.md](docs/production-deployment.md)
 - 最终评测：[final-evaluation.md](docs/final-evaluation.md)、[llm-evaluation.md](docs/llm-evaluation.md)、[redteam-report.md](docs/redteam-report.md)、[public-benchmarks.md](docs/public-benchmarks.md)
 - 数据卡：[data-card.md](docs/data-card.md)
 - 逐文件导读：[project-walkthrough.md](docs/project-walkthrough.md)
@@ -182,7 +184,7 @@ tests/            单元、集成、安全、UI 与评测测试
 
 ## 版本
 
-当前版本：`1.2.0`
+当前版本：`1.3.0`
 
-发布说明：[CHANGELOG.md](CHANGELOG.md)、[v1.2.0 Release Notes](docs/release-notes-v1.2.0.md)
+发布说明：[CHANGELOG.md](CHANGELOG.md)、[v1.3.0 Release Notes](docs/release-notes-v1.3.0.md)
 

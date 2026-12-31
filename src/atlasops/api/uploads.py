@@ -16,6 +16,7 @@ from atlasops.api.dependencies import (
     get_job_dispatcher,
     get_object_store,
 )
+from atlasops.audit import record_audit_event
 from atlasops.db.session import get_session
 from atlasops.dense_index import DenseIndexService
 from atlasops.ingestion import JobDispatcher
@@ -25,7 +26,9 @@ from atlasops.lifecycle import (
     DocumentLifecycleService,
     DocumentNotFoundError,
 )
+from atlasops.metrics import METRICS
 from atlasops.parsing import ParseError, UnsupportedFileType
+from atlasops.rate_limit import enforce_rate_limit
 from atlasops.storage import ObjectStore
 from atlasops.uploads import UploadAuthorizationError, UploadError, UploadService
 
@@ -74,6 +77,7 @@ def upload_document(
     object_store: Annotated[ObjectStore, Depends(get_object_store)],
     dispatcher: Annotated[JobDispatcher, Depends(get_job_dispatcher)],
 ) -> UploadResponse:
+    enforce_rate_limit(context, scope="documents")
     content = file.file.read()
     try:
         result = UploadService(session, object_store, dispatcher).upload(
@@ -89,6 +93,15 @@ def upload_document(
             ),
         )
     except UploadAuthorizationError as error:
+        _safe_audit(
+            session,
+            context,
+            action="document_upload",
+            resource_type="document",
+            resource_id=logical_document_id,
+            outcome="denied",
+            details={"reason": str(error)[:200]},
+        )
         raise HTTPException(status_code=403, detail=str(error)) from error
     except UnsupportedFileType as error:
         raise HTTPException(status_code=415, detail=str(error)) from error
@@ -101,6 +114,18 @@ def upload_document(
             detail="document revision conflict",
         ) from error
 
+    _safe_audit(
+        session,
+        context,
+        action="document_upload",
+        resource_type="document",
+        resource_id=result.revision_id,
+        outcome="allowed",
+        details={
+            "logical_document_id": result.logical_document_id,
+            "deduplicated": result.deduplicated,
+        },
+    )
     if result.deduplicated:
         response.status_code = 200
     return UploadResponse(**result.__dict__)
@@ -120,6 +145,7 @@ def delete_document(
     ],
     object_store: Annotated[ObjectStore, Depends(get_object_store)],
 ) -> DeleteDocumentResponse:
+    enforce_rate_limit(context, scope="documents")
     service = DocumentLifecycleService(
         session,
         dense_index=dense_index,
@@ -130,9 +156,27 @@ def delete_document(
     except DocumentNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except DocumentAuthorizationError as error:
+        _safe_audit(
+            session,
+            context,
+            action="document_delete",
+            resource_type="document",
+            resource_id=logical_document_id,
+            outcome="denied",
+            details={"reason": str(error)[:200]},
+        )
         raise HTTPException(status_code=403, detail=str(error)) from error
     except DocumentLifecycleError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    _safe_audit(
+        session,
+        context,
+        action="document_delete",
+        resource_type="document",
+        resource_id=logical_document_id,
+        outcome="allowed",
+        details={"deleted_revisions": result.deleted_revisions},
+    )
     return DeleteDocumentResponse(**result.__dict__)
 
 
@@ -151,6 +195,7 @@ def activate_revision(
     ],
     object_store: Annotated[ObjectStore, Depends(get_object_store)],
 ) -> ActivateRevisionResponse:
+    enforce_rate_limit(context, scope="documents")
     service = DocumentLifecycleService(
         session,
         dense_index=dense_index,
@@ -165,7 +210,53 @@ def activate_revision(
     except DocumentNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except DocumentAuthorizationError as error:
+        _safe_audit(
+            session,
+            context,
+            action="revision_activate",
+            resource_type="revision",
+            resource_id=revision_id,
+            outcome="denied",
+            details={"logical_document_id": logical_document_id},
+        )
         raise HTTPException(status_code=403, detail=str(error)) from error
     except DocumentLifecycleError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    _safe_audit(
+        session,
+        context,
+        action="revision_activate",
+        resource_type="revision",
+        resource_id=revision_id,
+        outcome="allowed",
+        details={
+            "logical_document_id": logical_document_id,
+            "previous_revision_id": result.previous_revision_id,
+        },
+    )
     return ActivateRevisionResponse(**result.__dict__)
+
+
+def _safe_audit(
+    session: Session,
+    context: UserContext,
+    *,
+    action: str,
+    resource_type: str,
+    resource_id: str,
+    outcome: str,
+    details: dict[str, object],
+) -> None:
+    METRICS.inc("atlasops_audit_events_total", action=action, outcome=outcome)
+    try:
+        record_audit_event(
+            session,
+            context,
+            action=action,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            outcome=outcome,
+            details=details,
+        )
+    except Exception:
+        session.rollback()

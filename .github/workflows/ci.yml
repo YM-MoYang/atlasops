@@ -1,0 +1,48 @@
+name: AtlasOps CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.12 and dependencies
+        run: |
+          uv python install 3.12
+          uv sync --frozen
+
+      - name: Verify lockfile consistency
+        run: uv lock --check
+
+      - name: Static lint (Ruff)
+        run: uv run ruff check .
+
+      - name: Full automated test suite (Pytest + Alembic migrations)
+        run: uv run pytest -v
+
+      - name: Seed data & ACL contract check
+        run: uv run python -m atlasops.seed
+
+      - name: 150-question lightweight regression gate
+        run: |
+          uv run python -m atlasops.final_evaluation \
+            --retriever conversation_multihop \
+            --embedding-mode feature_hash > /tmp/ci-eval.json
+          uv run python -c "import json; d=json.load(open('/tmp/ci-eval.json'))['conversation_multihop']['metrics']; assert d['forbidden_leak_count']==0 and d['stale_leak_count']==0 and d['retrieval_recall_at_k']>=0.85, d; print('CI eval gate passed:', d['retrieval_recall_at_k'])"
+
+      - name: Validate frontend JavaScript syntax
+        run: |
+          node --check src/atlasops/static/app.js
+          node --check src/atlasops/static/upload.js

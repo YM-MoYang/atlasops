@@ -25,6 +25,7 @@ from atlasops.runtime import (
     get_cached_embedding_provider,
     get_shared_qdrant_client,
 )
+from atlasops.sparse_cache import invalidate_sparse_cache
 from atlasops.storage import LocalObjectStore, ObjectStore
 
 RevisionPublisher = Callable[[Session, DocumentRevision], None]
@@ -180,11 +181,13 @@ def run_ingestion_job(
     store = LocalObjectStore(Path(storage_root or "local/storage"))
     publisher = _dense_revision_publisher()
     with Session(engine) as session:
-        IngestionWorker(
+        processed = IngestionWorker(
             session,
             store,
             revision_publisher=publisher,
         ).process(job_id)
+        if processed.status is IngestionStatus.SUCCEEDED:
+            invalidate_sparse_cache()
 
 
 def _dense_revision_publisher() -> RevisionPublisher:

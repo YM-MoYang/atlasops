@@ -2,6 +2,23 @@
 
 All notable changes to AtlasOps are documented in this file.
 
+## [1.3.0] - 2026-12-31
+
+### Added
+
+- Production HS256 Bearer JWT authentication (`ATLASOPS_AUTH_MODE=jwt|hybrid|dev_headers`) with token issuance/verification helpers in `src/atlasops/api/auth.py` and sliding-window per-user rate limiting in `src/atlasops/rate_limit.py`.
+- Immutable tenant-scoped `audit_logs` database table (`src/atlasops/db/models.py`), Alembic migration `8c2a9f41e01b`, audit service (`src/atlasops/audit.py`), and tenant-admin query endpoint (`GET /api/v1/admin/audit-events`).
+- Fingerprint-validated BM25 sparse index cache (`src/atlasops/sparse_cache.py`) eliminating per-request database rebuilds, with automatic invalidation on ingestion, deletion, activation, and reconciliation.
+- DB-to-Qdrant index drift detection and repair (`src/atlasops/reconciliation.py`, CLI `python -m atlasops.reconciliation`, and admin endpoint `POST /api/v1/admin/reconcile`).
+- Standalone persistent database-backed ingestion worker with stale-running crash recovery (`src/atlasops/worker.py`, `ATLASOPS_DISPATCHER_MODE=database`).
+- Operational readiness probe (`GET /readyz`) and Prometheus text metrics endpoint (`GET /metrics`, `src/atlasops/metrics.py`).
+- Multi-service production container manifests (`Dockerfile`, `.dockerignore`, `docker-compose.yml`), GitHub Actions CI pipeline (`.github/workflows/ci.yml`), production guide (`docs/production-deployment.md`), and `v1.3.0` release notes (`docs/release-notes-v1.3.0.md`).
+
+### Verified
+
+- 139 automated tests passing (`pytest`, including Alembic migration replay for `audit_logs`, JWT auth, rate limiter, BM25 cache, DB-Qdrant reconciliation, crash-recovering worker, `/readyz`, and `/metrics`).
+- Ruff static checks, JavaScript syntax checks, and `uv lock --check` passing.
+
 ## [1.2.0] - 2026-12-31
 
 ### Added

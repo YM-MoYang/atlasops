@@ -17,6 +17,7 @@ from atlasops.db.models import (
     RevisionAclGroup,
 )
 from atlasops.dense_index import DenseIndexService
+from atlasops.sparse_cache import invalidate_sparse_cache
 from atlasops.storage import ObjectStore
 
 
@@ -140,6 +141,7 @@ class DocumentLifecycleService:
                 removed_objects += 1
             except OSError:
                 continue
+        invalidate_sparse_cache()
         return DeleteDocumentResult(
             tenant_id=context.tenant_id,
             logical_document_id=logical_document_id,
@@ -219,6 +221,7 @@ class DocumentLifecycleService:
                 previous_current.revision_id if previous_current else None,
             )
             raise
+        invalidate_sparse_cache()
         return ActivateRevisionResult(
             tenant_id=context.tenant_id,
             logical_document_id=logical_document_id,
