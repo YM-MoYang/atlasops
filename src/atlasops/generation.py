@@ -498,11 +498,7 @@ def _parse_streamed_response(
             lines = cite_block.splitlines()
             cite_block = "\n".join(lines[1:-1]).strip()
         try:
-            raw_citations = json.loads(cite_block)
-            if isinstance(raw_citations, dict) and "citations" in raw_citations:
-                raw_citations = raw_citations["citations"]
-            if not isinstance(raw_citations, list):
-                raise TypeError("citations block must contain a JSON list")
+            raw_citations = _parse_citations_json(cite_block)
             citations = _parse_citation_items(raw_citations)
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
             raise GenerationError(
@@ -522,6 +518,43 @@ def _parse_streamed_response(
         raise GenerationError(
             "streamed response is missing <citations> block"
         ) from error
+
+
+_CITATION_PAIR_RE = re.compile(
+    r'"source_id"\s*:\s*"(?P<sid>S\d+)"\s*,\s*"quote"\s*:\s*"(?P<quote>.+?)"\s*\}',
+    re.DOTALL,
+)
+
+
+def _parse_citations_json(cite_block: str) -> list[object]:
+    try:
+        raw = json.loads(cite_block)
+    except json.JSONDecodeError:
+        start = cite_block.find("[")
+        end = cite_block.rfind("]")
+        if start >= 0 and end > start:
+            try:
+                raw = json.loads(cite_block[start : end + 1])
+            except json.JSONDecodeError:
+                raw = None
+        else:
+            raw = None
+        if raw is None:
+            recovered = [
+                {
+                    "source_id": m.group("sid"),
+                    "quote": m.group("quote").replace('\\"', '"').replace("\\n", "\n"),
+                }
+                for m in _CITATION_PAIR_RE.finditer(cite_block)
+            ]
+            if not recovered:
+                raise
+            return recovered
+    if isinstance(raw, dict) and "citations" in raw:
+        raw = raw["citations"]
+    if not isinstance(raw, list):
+        raise TypeError("citations block must contain a JSON list")
+    return raw
 
 
 def _parse_json_content(content: str) -> dict[str, object]:

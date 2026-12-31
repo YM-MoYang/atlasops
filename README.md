@@ -1,6 +1,6 @@
 # AtlasOps
 
-> 多租户、可引用溯源、可评测、可审计的企业 RAG 知识库 · **v1.1.0**
+> 多租户、可引用溯源、可评测、可审计的企业 RAG 知识库 · **v1.2.0**
 
 AtlasOps 是一个可完整复刻的研发运维 RAG 项目：覆盖文档上传与生命周期管理、租户和 ACL 隔离、Dense + BM25 混合检索、Cross-Encoder 重排、确定性多跳/多轮检索、证据融合、引用校验、SSE Trace、Web UI 和 150 题离线评测。
 
@@ -41,6 +41,18 @@ AtlasOps 是一个可完整复刻的研发运维 RAG 项目：覆盖文档上传
 - **36 题分层端到端评测**（24 可回答 / 12 拒答）：Retrieval Recall@5 `0.9583`、严格引用校验通过率 **`1.000`**（23/23）、Citation Precision **`0.9565`**、Citation Recall **`0.9375`**、无答案/权限拒答率均 **`1.000`**、Leak **`0`**；原生流式 **TTFT p50 `315.54 ms`**、**E2E p50 `701.72 ms`**；实际消耗 `8,866 tokens`（约 `$0.0042`，折算 `$0.117 / 1k` 查询）。详见 [真实 LLM 评测报告](docs/llm-evaluation.md)。
 - **12 场景 Prompt Injection & ACL 红队评测**：**`12 / 12` 全部防御（`100%`）**，`0` 攻破。详见 [安全红队报告](docs/redteam-report.md)。
 
+### 公开 Benchmark 外部泛化评测（v1.2.0，零样本 / 冻结 Test）
+
+| 公开基准 | 规模 | 核心实测结果（带 95% Bootstrap CI） |
+|---|---|---|
+| **BEIR / SciFact** | 5,183 篇 / 300 题 | Hybrid+Rerank **nDCG@10 `0.7220`**（较 Dense +8.05pp）、Recall@10 `0.8428` |
+| **BEIR / NFCorpus** | 3,633 篇 / 323 题 | Hybrid RRF **nDCG@10 `0.3405`**；Hybrid+Rerank **MRR@10 `0.5682`**（较 BM25 +5.59pp） |
+| **HotpotQA** | 300 题（52 比较 + 248 桥接） | Comparison 双证据覆盖 **`1.000`**；整体 Full Coverage `0.900–0.910` |
+| **CANARD** | 300 轮对话改写 | 零 LLM 规则消解把 Recall@5 从 `0.7267` 拉升至 **`0.9000`**（+17.33pp）、MRR@5 从 `0.5609` 至 **`0.8013`**（+24.04pp） |
+| **外部 Wikipedia 引用（ALCE 风格）** | 30 题（真实 `deepseek-chat`） | 严格引用校验 **`1.000`（30/30）**、Citation P/R **`0.9722 / 0.9333`**、标准答案命中 **`0.9667`**（29/30） |
+
+完整对比表、置信区间与边界分析见 [公开 Benchmark 报告](docs/public-benchmarks.md)。
+
 ## 快速验证
 
 要求 Python 3.12 和 [uv](https://docs.astral.sh/uv/)。
@@ -62,9 +74,10 @@ uv run python -m atlasops.final_evaluation `
 
 当前仓库验证结果：
 
-- `126 passed`
+- `132 passed`
 - Ruff 无错误
 - 150 题最终模式 Recall@5 `0.9244`
+- 公开 BEIR `SciFact` nDCG@10 `0.7220`、CANARD Recall@5 +17.33pp、外部 Wikipedia 30 题引用校验 `1.000`
 - 36 题真实 DeepSeek 端到端引用校验通过率 `1.000`、12/12 红队全部防御
 - Forbidden Leak `0`、Stale Revision Leak `0`
 
@@ -132,6 +145,7 @@ src/atlasops/
   lifecycle.py    删除、历史版本激活与一致性
   evaluation.py / multihop_evaluation.py / final_evaluation.py
   llm_evaluation.py / redteam_evaluation.py  真实 LLM 端到端与红队评测
+  public_benchmarks.py / public_benchmark_loaders.py  BEIR/HotpotQA/CANARD 公开评测
 data/seed/        双租户虚构语料、100+20+30 题
 docs/             架构、数据卡、接口、安全与实验报告
 tests/            单元、集成、安全、UI 与评测测试
@@ -154,7 +168,7 @@ tests/            单元、集成、安全、UI 与评测测试
 - 多跳与多轮：[multihop-retrieval.md](docs/multihop-retrieval.md)、[multihop-evaluation.md](docs/multihop-evaluation.md)
 - 问答与引用：[qa-api.md](docs/qa-api.md)、[citation-validation.md](docs/citation-validation.md)
 - 流式与 Trace：[streaming-trace.md](docs/streaming-trace.md)
-- 最终评测：[final-evaluation.md](docs/final-evaluation.md)、[llm-evaluation.md](docs/llm-evaluation.md)、[redteam-report.md](docs/redteam-report.md)
+- 最终评测：[final-evaluation.md](docs/final-evaluation.md)、[llm-evaluation.md](docs/llm-evaluation.md)、[redteam-report.md](docs/redteam-report.md)、[public-benchmarks.md](docs/public-benchmarks.md)
 - 数据卡：[data-card.md](docs/data-card.md)
 - 逐文件导读：[project-walkthrough.md](docs/project-walkthrough.md)
 
@@ -168,7 +182,7 @@ tests/            单元、集成、安全、UI 与评测测试
 
 ## 版本
 
-当前版本：`1.1.0`
+当前版本：`1.2.0`
 
-发布说明：[CHANGELOG.md](CHANGELOG.md)、[v1.1.0 Release Notes](docs/release-notes-v1.1.0.md)
+发布说明：[CHANGELOG.md](CHANGELOG.md)、[v1.2.0 Release Notes](docs/release-notes-v1.2.0.md)
 

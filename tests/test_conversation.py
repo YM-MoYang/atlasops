@@ -142,3 +142,27 @@ def test_conversation_search_api_returns_resolution_trace() -> None:
         "How long are Acme production backups retained?",
     ]
     assert payload["fused_evidence"]
+
+
+def test_resolver_resolves_chinese_pronoun_and_elliptical_follow_up() -> None:
+    resolver = ConversationQueryResolver()
+
+    pronoun = resolver.resolve(
+        "它的恢复演练周期是多久？",
+        history=["Acme 生产环境备份保留多久？"],
+    )
+    elliptical = resolver.resolve(
+        "那有效期呢？",
+        history=["当前 Acme 生产环境 token 轮换周期是多少？"],
+    )
+    standalone = resolver.resolve(
+        "支付 502 故障如何定级？",
+        history=["Acme 生产环境备份保留多久？"],
+    )
+
+    assert pronoun.resolution == "pronoun_resolution"
+    assert "Acme 生产环境备份" in pronoun.resolved_query
+    assert "它" not in pronoun.resolved_query
+    assert elliptical.resolution == "elliptical_context"
+    assert "当前 Acme 生产环境 token" in elliptical.resolved_query
+    assert standalone.resolution == "unchanged"

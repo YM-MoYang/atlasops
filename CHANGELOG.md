@@ -2,6 +2,25 @@
 
 All notable changes to AtlasOps are documented in this file.
 
+## [1.2.0] - 2026-12-31
+
+### Added
+
+- Public external benchmark loaders and evaluators (`src/atlasops/public_benchmark_loaders.py`, `src/atlasops/public_benchmarks.py`) with 1,000-resample Bootstrap 95% confidence intervals covering BEIR (`SciFact`, `NFCorpus`), HotpotQA (`distractor/validation`), CANARD (`test`), and external Wikipedia ALCE-style citation generation.
+- Deterministic Chinese pronoun and elliptical follow-up resolution in `ConversationQueryResolver` (`src/atlasops/conversation.py`) alongside existing English support.
+- Resilient streamed `<citations>` JSON recovery parser (`_parse_citations_json` in `src/atlasops/generation.py`) to handle unescaped quotes in markdown/table citations while keeping strict `CitationValidator` span enforcement.
+- Offline unit tests for Chinese coreference, streamed citation recovery, and all public benchmark loaders/evaluators (`tests/test_public_benchmarks.py`, `tests/test_conversation.py`, `tests/test_generation.py`; `132 passed`).
+- Public benchmark report (`docs/public-benchmarks.md`) and `v1.2.0` release notes (`docs/release-notes-v1.2.0.md`).
+
+### Verified
+
+- 132 automated tests passing (`pytest`), Ruff clean, JavaScript syntax clean.
+- Zero-shot BEIR `SciFact` (5,183 docs, 300 queries): Hybrid + Rerank nDCG@10 `0.7220` (+8.05pp vs Dense `0.6415`), Recall@10 `0.8428`.
+- Zero-shot BEIR `NFCorpus` (3,633 docs, 323 queries): Hybrid RRF nDCG@10 `0.3405`, Hybrid + Rerank MRR@10 `0.5682` (+5.59pp vs BM25).
+- HotpotQA `distractor` (300 questions): Hybrid + Rerank Full Supporting Coverage `0.9100` (Comparison `1.0000`, Bridge `0.8911`); MultiHop `0.9000` (Comparison `1.0000`, Bridge `0.8790`).
+- CANARD `test` (300 turns): `ConversationQueryResolver` raised Recall@5 from `0.7267` to `0.9000` (+17.33pp) and MRR@5 from `0.5609` to `0.8013` (+24.04pp) with non-overlapping 95% CIs at `$0` LLM cost.
+- External Wikipedia ALCE-style citations (30 HotpotQA questions, real `deepseek-chat` native stream): `30 / 30` strict citation validation pass (`1.0000`, 0 errors), Citation Precision `0.9722`, Citation Recall `0.9333`, Gold Answer Contains `0.9667` (29/30), TTFT p50 `430.13 ms`, total cost `$0.010603`.
+
 ## [1.1.0] - 2026-12-31
 
 ### Added

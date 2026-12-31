@@ -294,3 +294,20 @@ def test_openai_compatible_provider_retries_transient_http_and_repairs_json(
     assert calls["count"] == 3
     assert result.usage.total_tokens == 110
     assert result.citations[0].source_id == "S1"
+
+
+def test_streamed_citations_recovers_unescaped_quotes_in_quote_field() -> None:
+    from atlasops.generation import _parse_streamed_response
+
+    raw = (
+        'Domestic minimum is 2 CNY [S1].\n'
+        '<citations>\n'
+        '[{"source_id": "S1", "quote": "Domestic fee is "2 CNY" minimum."}]\n'
+        '</citations>'
+    )
+    answer, citations = _parse_streamed_response(raw)
+
+    assert answer == "Domestic minimum is 2 CNY [S1]."
+    assert len(citations) == 1
+    assert citations[0].source_id == "S1"
+    assert citations[0].quote == 'Domestic fee is "2 CNY" minimum.'

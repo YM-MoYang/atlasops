@@ -14,6 +14,7 @@ from atlasops.multihop import (
 from atlasops.retrieval import RetrievalResult
 
 _WHITESPACE = re.compile(r"\s+")
+_CJK_PATTERN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
 _REFERENCE_PATTERN = re.compile(
     r"\b(?:it|they|them|their|this|that|these|those|there)\b",
     re.IGNORECASE,
@@ -21,6 +22,15 @@ _REFERENCE_PATTERN = re.compile(
 _ELLIPTICAL_PATTERN = re.compile(
     r"^(what|how)\s+about\s+",
     re.IGNORECASE,
+)
+_ZH_REFERENCE_PATTERN = re.compile(
+    r"(?:它们|他们|这个|那个|这些|那些|它|其|该项|该策略|该文档)"
+)
+_ZH_ELLIPTICAL_PATTERN = re.compile(
+    r"^(?:那|那么|另外|还有|至于)(.+?)(?:呢|怎么样|如何|是多少|多久|怎么处理)[？?。!！]*$"
+)
+_ZH_SHORT_FOLLOWUP_PATTERN = re.compile(
+    r"^(?:那|那么|另外|还有)(?:它|它们)?(.+)[？?。!！]*$"
 )
 _FOCUS_PREFIX_PATTERNS = (
     re.compile(
@@ -42,6 +52,12 @@ _TRAILING_PREDICATE = re.compile(
     r"used|valid|owned|listed|recorded)$",
     re.IGNORECASE,
 )
+_ZH_LEADING_PREFIX = re.compile(r"^(?:请问|帮我查一下|查一下|告诉我|关于)")
+_ZH_TRAILING_QUESTION = re.compile(
+    r"(?:的)?(?:保留多久|保留多少天|保留时间是多久|保留期是多久|周期是多少|轮换周期是多少|"
+    r"多久轮换一次|如何加密|怎么加密|是什么|是多少|有哪些|由谁负责|怎么处理|应定级为什么|"
+    r"需要什么条件|什么时候生效|有效期多久|多久|多少|吗|呢)$"
+)
 
 
 @dataclass(frozen=True)
@@ -62,7 +78,7 @@ class ConversationalRetrievalResult:
 
 
 class ConversationQueryResolver:
-    """Resolve pronouns and elliptical follow-ups without an LLM."""
+    """Resolve English and Chinese pronouns/elliptical follow-ups without an LLM."""
 
     def resolve(
         self,
@@ -103,9 +119,21 @@ class ConversationQueryResolver:
                 count=1,
             )
             resolution = "elliptical_context"
-        else:
+        elif _REFERENCE_PATTERN.search(normalized):
             resolved = _REFERENCE_PATTERN.sub(focus, normalized, count=1)
             resolution = "pronoun_resolution"
+        elif _ZH_REFERENCE_PATTERN.search(normalized):
+            resolved = _ZH_REFERENCE_PATTERN.sub(focus, normalized, count=1)
+            resolution = "pronoun_resolution"
+        elif _ZH_ELLIPTICAL_PATTERN.match(normalized):
+            resolved = f"关于{focus}，{normalized}"
+            resolution = "elliptical_context"
+        elif _ZH_SHORT_FOLLOWUP_PATTERN.match(normalized):
+            resolved = f"关于{focus}，{normalized}"
+            resolution = "elliptical_context"
+        else:
+            resolved = normalized
+            resolution = "unchanged"
 
         if resolved == normalized:
             return ResolvedQuery(
@@ -126,6 +154,9 @@ class ConversationQueryResolver:
         return bool(
             _REFERENCE_PATTERN.search(query)
             or _ELLIPTICAL_PATTERN.search(query)
+            or _ZH_REFERENCE_PATTERN.search(query)
+            or _ZH_ELLIPTICAL_PATTERN.match(query)
+            or _ZH_SHORT_FOLLOWUP_PATTERN.match(query)
         )
 
 
@@ -187,7 +218,11 @@ class ConversationalRetrievalService:
 
 
 def _focus_phrase(question: str) -> str:
-    text = _WHITESPACE.sub(" ", question).strip().rstrip("?.!")
+    text = _WHITESPACE.sub(" ", question).strip().rstrip("?.!？。！")
+    if _CJK_PATTERN.search(text):
+        text = _ZH_LEADING_PREFIX.sub("", text, count=1).strip()
+        text = _ZH_TRAILING_QUESTION.sub("", text, count=1).strip()
+        return text.strip(" ,;:，；：的")
     for pattern in _FOCUS_PREFIX_PATTERNS:
         updated = pattern.sub("", text, count=1).strip()
         if updated != text:
