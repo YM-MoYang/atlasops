@@ -40,7 +40,7 @@ jobs:
           uv run python -m atlasops.final_evaluation \
             --retriever conversation_multihop \
             --embedding-mode feature_hash > /tmp/ci-eval.json
-          uv run python -c "import json; d=json.load(open('/tmp/ci-eval.json'))['conversation_multihop']['metrics']; assert d['forbidden_leak_count']==0 and d['stale_leak_count']==0 and d['retrieval_recall_at_k']>=0.85, d; print('CI eval gate passed:', d['retrieval_recall_at_k'])"
+          uv run python -c "import json; raw=json.load(open('/tmp/ci-eval.json')); d=raw.get('conversation_multihop', raw)['metrics']; assert d['forbidden_leak_count']==0 and d['stale_leak_count']==0 and d['retrieval_recall_at_k']>=0.85, d; print('CI eval gate passed:', d['retrieval_recall_at_k'])"
 
       - name: Validate frontend JavaScript syntax
         run: |
