@@ -2,23 +2,24 @@
 
 本文用于从零开始重新理解当前仓库。建议按章节顺序阅读：先理解权限与数据模型底座，再顺着摄取、检索、多跳/多轮、问答与 Web UI 逐层展开。
 
-## 1. 当前版本边界
+## 1. 当前版本边界（`v2.0.0`）
 
 当前项目已经完成：
 
-- Python 3.12 + uv 工程环境、自动 `.env` 加载、进程级模型/Qdrant/DB 缓存与一键灌库（`python -m atlasops.bootstrap`）。
-- FastAPI 完整 REST + SSE 服务与本地无外部 CDN 的 Web UI（聊天、实时 Trace、证据侧栏、引用高亮跳转、文档上传与任务重试）。
-- 多租户、用户组、文档版本和有效期的访问控制模型，以及管理员删除/版本回切一致性。
-- 双租户合成语料、文档清单、用户清单和 150 道评测题（100 Core + 20 MultiHop + 30 Extension）。
-- SQLAlchemy 9 表文档模型和 Alembic 迁移（兼容 PostgreSQL 与本地 SQLite）。
-- 上传 API、SHA-256 去重、内容寻址本地存储、Markdown/TXT/文本型 PDF 解析、父子块切分与异步摄取 worker。
-- 真实 `BAAI/bge-m3` Dense、BM25 Sparse、Weighted RRF Hybrid、`BAAI/bge-reranker-base` Cross-Encoder 重排、确定性多跳与多轮指代解析。
-- Evidence-only 问答、精确 quote/span 与跨语种引用校验、防提示注入转义，支持离线 `extractive` 与 OpenAI 兼容 LLM（默认适配 DeepSeek 官方 API）。
+- Python 3.12 + uv 工程环境、自动 `.env` 加载、进程级模型/Qdrant/DB 单例缓存与一键灌库（`python -m atlasops.bootstrap`）。
+- FastAPI 完整 REST + 原生 token SSE 服务、`/readyz` 与 `/metrics` 可观测接口、滑动窗口限流（`429`），以及零外部 CDN 三标签 Web UI（聊天/多轮会话持久化 + 文档上传与重试 + 文档版本管理/回切/删除/审计面板）。
+- 多租户、用户组、文档版本与有效期的访问控制模型，支持 HS256 Bearer JWT（`jwt` / `hybrid` / `dev_headers`）认证，以及结构化 `audit_logs` 审计日志与管理员删除/版本回切一致性。
+- 双租户合成语料与 150 道评测题（100 Core + 20 MultiHop + 30 Extension），以及 BEIR（SciFact / NFCorpus）、HotpotQA、CANARD 与外部 Wikipedia 30 题 ALCE 引用基准评测（Bootstrap 95% CI）。
+- SQLAlchemy 10 表文档/审计模型和 4 份 Alembic 迁移（兼容 PostgreSQL 与本地 SQLite）。
+- 上传 API、SHA-256 去重、内容寻址本地存储、Markdown/TXT/文本型 PDF 解析、父子块切分、常驻崩溃恢复摄取 Worker（`atlasops.worker`）与 DB ↔ Qdrant 对账修复器（`atlasops.reconciliation`）。
+- 真实 `BAAI/bge-m3` Dense、带指纹缓存的 BM25 Sparse、Weighted RRF Hybrid、`BAAI/bge-reranker-base` Cross-Encoder 重排、确定性多跳与中英文多轮指代解析。
+- Evidence-only 问答、精确 quote/span 与中英文跨语种引用校验、防提示注入转义（12/12 真实 DeepSeek 红队防线）、原生 `stream: true` 流式生成（默认适配 DeepSeek 官方 API，保留离线 `extractive` fallback）。
+- 容器编排（`Dockerfile` + `docker-compose.yml`）、GitHub Actions CI 流水线（Ruff + Alembic + 140 项 Pytest + 回归门禁）与真实无头 Edge CDP 浏览器 E2E（6/6 通过 + `docs/demo.webm` 真实录屏）。
 
 当前项目明确不包含：
 
-- 持久分布式任务队列、自动退避重试与扫描件 OCR。
-- OIDC 生产单点登录与大规模 PostgreSQL/Qdrant 集群压测。
+- 扫描件 OCR、复杂跨页表格版面解析与企业 SaaS 外部连接器（Confluence/SharePoint/飞书）。
+- 外部 IdP（Keycloak/Authentik）OIDC 联动与 10 万级多节点 PostgreSQL/Qdrant 集群压测。
 - 多 Agent 自主循环与外部业务系统写操作。
 
 ## 2. 框架是怎样创建的
@@ -104,7 +105,9 @@
 
 路径检查分两层：`DocumentSeed` 第 70～76 行拒绝路径穿越；`load_seed_pack` 第 181～185 行再用 `resolve()` 确认最终文件仍在种子目录中。
 
-## 3. 全部项目文件清单
+## 3. 核心底座文件清单（早期基线导读）
+
+> 注：下表按最初逐模块搭建顺序整理，方便从零理解底座架构；`v1.1.0`～`v2.0.0` 新增的 JWT 认证、限流、审计日志、BM25 缓存、常驻 Worker、DB ↔ Qdrant 对账、Docker Compose、CI、公开基准评测与文档管理面板，完整目录见仓库根 `README.md` 与 `docs/architecture.md`。
 
 ### 代码与测试
 
@@ -388,7 +391,7 @@ Get-Content .\data\seed\questions.jsonl | ForEach-Object { $_ | ConvertFrom-Json
 8. 当前 FastAPI 服务与 ACL/种子数据之间还缺少哪一层连接？
 9. 上传接口写数据库时必须继续检查哪些租户、ACL 和版本约束？
 
-## 9. 下一阶段
+## 9. 当前里程碑与后续演进
 
-`v1.0.0` 基线与产品链路升级（`Conversation + MultiHop` 在线 QA、SSE 流式 UI、DeepSeek 生成适配与本地零外部服务一键灌库）均已完成；后续可扩展 GitHub Actions CI、OIDC 认证替换与 PostgreSQL/Qdrant 生产部署压测。
+`v1.0.0` 基线及 `v1.1.0`～`v2.0.0` 全部四轮工程迭代（真实 DeepSeek 原生流式生成与红队防线、BEIR/HotpotQA/CANARD/Wikipedia ALCE 公开基准评测、HS256 JWT/限流/审计/BM25 缓存/常驻 Worker/DB↔Qdrant 对账/Docker Compose/GitHub Actions CI、Web UI 文档管理审计面板与真实 CDP 浏览器 E2E 录屏）均已完成。后续如继续向企业集群演进，可优先扩展：外部 OIDC（Keycloak/Authentik）接入、扫描件 OCR 与复杂表格解析、10 万+ chunk 多节点压测与在线公网演示部署。
 

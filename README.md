@@ -2,11 +2,11 @@
 
 > 多租户、可引用溯源、可评测、可审计的企业 RAG 知识库 / SRE Evidence Copilot · **v2.0.0**
 
-AtlasOps 是一个可完整复刻的研发运维 RAG 项目：覆盖文档上传与生命周期管理、租户和 ACL 隔离、Dense + BM25 混合检索、Cross-Encoder 重排、确定性多跳/多轮检索、证据融合、引用校验、SSE Trace、Web UI 和 150 题离线评测。
+AtlasOps 是一个可完整复刻的研发运维 RAG 项目：覆盖文档上传与版本生命周期、租户与 ACL 隔离、Dense + BM25 缓存混合检索、Cross-Encoder 重排、确定性中英多跳/多轮检索、DeepSeek 原生流式生成、严格引用校验、审计日志、JWT 鉴权、持久化 Worker、DB↔Qdrant 对账、Web UI、真实浏览器 E2E、150 题自建评测以及 BEIR/HotpotQA/CANARD 公开评测。
 
-项目刻意不包含自主 Agent、工具循环或无人确认的外部写操作。重点是把“权限、版本、证据、引用和评测”做完整。
+项目刻意不包含自主 Agent、工具循环或无人确认的外部写操作。重点是把“权限、版本、证据、引用、安全、可观测性与评测”做扎实。
 
-![AtlasOps v1.0.0 系统架构](docs/architecture.svg)
+![AtlasOps v2.0.0 系统架构](docs/architecture.svg)
 
 ## 核心能力
 
@@ -21,7 +21,7 @@ AtlasOps 是一个可完整复刻的研发运维 RAG 项目：覆盖文档上传
 | Web 产品 | 原生 SSE 流式聊天、证据侧栏、引用高亮跳转、按身份持久化对话历史、文档上传、文档与版本树管理、索引对账与审计日志 |
 | 可观测性 | SSE 阶段事件、TTFT/Token 统计、`/readyz` 就绪探针、`/metrics` Prometheus 指标、审计日志 |
 | 生产运维 | HS256 JWT 鉴权、滑动窗口限流、BM25 指纹缓存、持久 Worker、DB↔Qdrant 对账、Docker Compose、GitHub Actions CI |
-| 评测 | 150 题、Recall/nDCG/MRR、完整证据覆盖、拒答、ACL/旧版本泄露、p50/p95、成本统计 |
+| 评测 | 150 题自建基准 + 36 题真实 DeepSeek 端到端 + 12 项红队 + BEIR/HotpotQA/CANARD/ALCE 公开评测（95% Bootstrap CI） |
 
 ## 最终评测结果
 
@@ -117,10 +117,11 @@ uv run uvicorn atlasops.main:app --host 127.0.0.1 --port 8000
 
 > 使用本地文件 Qdrant（`local/qdrant`）时建议单进程启动（不加 `--reload`），避免多进程争抢本地 Qdrant 文件锁。若使用外部 PostgreSQL 与 Qdrant Server，可在 `.env` 中配置 `ATLASOPS_DATABASE_URL` 与 `ATLASOPS_QDRANT_URL`，执行 `uv run alembic upgrade head` 与 `uv run python -m atlasops.bootstrap`。
 
-- UI：`http://127.0.0.1:8000/`（已接入 SSE 实时阶段 Trace 与多轮对话历史）
+- UI：`http://127.0.0.1:8000/`（问答、实时 SSE Trace、文档上传、文档版本管理与审计日志）
 - OpenAPI：`http://127.0.0.1:8000/docs`
-- 健康检查：`http://127.0.0.1:8000/health`
-- SSE：`POST /api/v1/qa/stream`（默认使用 `conversation_multihop` 检索链路）
+- 存活 / 就绪 / 指标：`GET /health`、`GET /readyz`、`GET /metrics`
+- SSE：`POST /api/v1/qa/stream`（默认使用 `conversation_multihop` 检索 + 原生流式生成）
+- 生产容器编排：`docker compose up -d --build`（详见 [production-deployment.md](docs/production-deployment.md)）
 
 ## 演示材料（真实实机录屏）
 
@@ -133,23 +134,26 @@ uv run uvicorn atlasops.main:app --host 127.0.0.1 --port 8000
 
 ```text
 src/atlasops/
-  api/            FastAPI 上传、任务、检索、QA、SSE 路由
-  static/         无外部 CDN 的 HTML/CSS/JS UI
-  embedding.py    FeatureHash 与 SentenceTransformer 适配器
+  api/            FastAPI 上传/文档管理、任务、检索、QA/SSE、管理员审计与对账路由
+  static/         无外部 CDN 的 HTML/CSS/JS UI（app.js / upload.js / documents.js）
+  embedding.py    FeatureHash 与 SentenceTransformer (bge-m3) 适配器
   dense_index.py  Qdrant 批量索引、替换与删除
-  sparse.py       Tenant/ACL-aware BM25
-  hybrid.py       Weighted RRF
-  reranking.py    Lexical fallback 与 CrossEncoder
-  query_planning.py / multihop.py / conversation.py
+  sparse.py / sparse_cache.py  Tenant/ACL-aware BM25 与版本指纹缓存
+  hybrid.py / reranking.py     Weighted RRF 与 CrossEncoder (bge-reranker-base)
+  query_planning.py / multihop.py / conversation.py  多跳路由与中英多轮指代消解
   config.py / runtime.py / bootstrap.py  .env 自动加载、进程级缓存与一键灌库
-  qa.py / citations.py / generation.py
-  lifecycle.py    删除、历史版本激活与一致性
-  evaluation.py / multihop_evaluation.py / final_evaluation.py
-  llm_evaluation.py / redteam_evaluation.py  真实 LLM 端到端与红队评测
-  public_benchmarks.py / public_benchmark_loaders.py  BEIR/HotpotQA/CANARD 公开评测
+  qa.py / citations.py / generation.py   原生流式生成、跨语种严格引用校验与拒答
+  lifecycle.py / reconciliation.py / worker.py  删除、版本回切、DB↔Qdrant 对账与持久 Worker
+  audit.py / rate_limit.py / metrics.py  不可变审计日志、滑动窗口限流与 Prometheus 指标
+  evaluation.py / multihop_evaluation.py / final_evaluation.py  150 题检索评测
+  llm_evaluation.py / redteam_evaluation.py  真实 LLM 端到端与 12 场景红队评测
+  public_benchmarks.py / public_benchmark_loaders.py  BEIR/HotpotQA/CANARD/ALCE 公开评测
+scripts/          真实浏览器 CDP E2E 校验与实机录屏脚本（e2e_browser_verify.mjs）
 data/seed/        双租户虚构语料、100+20+30 题
-docs/             架构、数据卡、接口、安全与实验报告
-tests/            单元、集成、安全、UI 与评测测试
+docs/             架构图、数据卡、接口、安全、生产部署与全部评测报告
+tests/            140 项单元、集成、迁移、安全、UI 与公开评测测试
+.github/workflows/ci.yml  GitHub Actions 持续集成与 150 题回归门禁
+Dockerfile / docker-compose.yml  PG16 + Qdrant + Redis + Worker 容器编排
 ```
 
 ## 关键设计
@@ -176,11 +180,11 @@ tests/            单元、集成、安全、UI 与评测测试
 
 ## 当前边界
 
-- 数据集是原创虚构的小型企业语料，不代表通用领域 benchmark。
-- 生成适配器支持 `extractive` 离线回退与 `openai_compatible` 真实 LLM（默认兼容 DeepSeek 官方 API `deepseek-chat`，开启 JSON 模式并兼容剥离推理模型 `<think>` 标签与跨语种引用校验）。
-- Qdrant 默认测试使用 local/in-memory 模式；生产 PostgreSQL、Qdrant Server 和对象存储部署需进一步压测。
-- 不包含 OCR、多 Agent、自主工具调用、外部工单写入、Kubernetes 或微服务拆分。
-- 成本统计使用端到端墙钟时间作为 GPU 成本代理，不等同于功耗计费或云厂商账单。
+- 自建 150 题用于验证多租户 ACL、版本冲突与拒答；通用领域外推性由 BEIR / HotpotQA / CANARD / 外部 Wikipedia 公开基准报告补充验证（最大单机实测语料 5,183 篇，尚未做 10 万级向量压测）。
+- 生成适配器支持 `extractive` 离线回退与 `openai_compatible` 真实 LLM（默认兼容 DeepSeek 官方 API `deepseek-chat` 原生流式、JSON 容错恢复、`<think>` 剥离与跨语种引用校验）。
+- `Dockerfile` 与 `docker-compose.yml`（PostgreSQL + Qdrant Server + Redis + API + Worker）已完成编排、迁移回放与单测验证；因开发机未安装 Docker Desktop，尚未在该机执行多容器高并发压测。
+- 不包含扫描件 OCR、多 Agent 自主工具循环、外部工单写入或 Kubernetes 集群部署。
+- 150 题离线检索成本为墙钟时间代理值；36 题与外部 30 题真实 LLM 评测则统计真实 `prompt_tokens` / `completion_tokens` 与公开单价估算账单。
 
 ## 版本
 

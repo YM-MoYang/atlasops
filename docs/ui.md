@@ -1,128 +1,68 @@
-# AtlasOps 最小问答与文档上传界面
+# AtlasOps Web 产品界面说明（v2.0.0）
 
-## 入口
+## 入口与启动
 
-启动服务后访问：
-
-```text
-http://127.0.0.1:8000/
-```
-
-`/ui` 返回同一页面。静态资源全部由 FastAPI 从包内 `src/atlasops/static/` 提供，不依赖外部 CDN、字体、Node 构建或前端框架，便于离线复刻和求职演示。
+启动服务后访问 `http://127.0.0.1:8000/`（`/ui` 返回同一页面）。静态资源全部由 FastAPI 从 `src/atlasops/static/` 直接提供，无外部 CDN、字体或前端构建链：
 
 ```powershell
-uv run uvicorn atlasops.main:app --reload
+.\.venv\Scripts\python.exe -m atlasops.bootstrap
+.\.venv\Scripts\uvicorn.exe atlasops.main:app --host 127.0.0.1 --port 8000
 ```
 
-## 页面结构
+## 顶部身份栏
 
-界面由左侧导航、顶部开发身份栏和两个工作视图组成。
-
-### 知识问答
-
-```text
-问题输入
-  -> POST /api/v1/qa/answer
-  -> AnswerResponse.answer
-  -> AnswerResponse.citations
-  -> AnswerResponse.evidence
-```
-
-- 用户提交问题后显示对话气泡与检索加载态。
-- 回答展示引用编号、引用文档和状态标签。
-- 无证据时展示 `insufficient_evidence` 拒答；引用校验失败时展示拒绝状态，不展示未校验答案。
-- 清空对话会同时清空消息和右侧证据。
-
-### 证据侧栏与引用跳转
-
-QA 响应中的 `evidence[]` 包含：
-
-| 字段 | 用途 |
-|---|---|
-| `source_id` | `S1`、`S2` 等稳定引用编号 |
-| `logical_document_id` / `revision_id` | 文档与版本定位 |
-| `chunk_id` / `parent_chunk_id` | 原文块定位 |
-| `score` | 检索分数 |
-| `text` | 本轮可用的证据文本 |
-| `page_start` / `page_end` | 页码 |
-| `heading_path` | 章节路径 |
-| `cited` | 是否被当前回答引用 |
-
-点击回答中的 `[S1]` 或 `S1 · document-id` 引用按钮时，页面会：
-
-1. 在右侧定位 `source_id` 对应的证据卡。
-2. 平滑滚动到该卡片。
-3. 添加高亮边框并标记为聚焦状态。
-4. 在证据文本中高亮引用 `quote` 对应的原文片段。
-
-因此引用不是装饰编号，可以回到具体租户文档、版本、页码、章节和原文。
-
-### 文档上传
-
-上传表单调用：
-
-```text
-POST /api/v1/documents/uploads
-GET  /api/v1/ingestion-jobs/{job_id}
-POST /api/v1/ingestion-jobs/{job_id}/retry
-```
-
-表单字段：
-
-- 文件：`.md`、`.markdown`、`.txt` 或带文本层 `.pdf`。
-- `logical_document_id`：跨版本稳定的逻辑文档 ID。
-- `title`：文档标题。
-- `acl_groups`：逗号分隔的访问组。
-
-上传后展示 revision、job、checksum、父块/子块数量和任务进度：
-
-```text
-queued -> running -> succeeded
-                  -> failed -> retry
-```
-
-失败任务显示 `error_message` 与重试按钮；SHA-256 重复上传显示去重结果并复用现有任务，不制造新的 revision。
-
-## 开发身份
-
-顶部身份栏提供六个种子用户预设，并把以下开发期身份写入请求头：
+提供 7 个种子身份预设（含 `tenant_admin` 与 `employee` 角色）及自定义输入，写入：
 
 ```text
 X-Atlas-Tenant-Id
 X-Atlas-User-Id
 X-Atlas-Groups
+X-Atlas-Role
 ```
 
-身份保存在浏览器 `localStorage`，刷新页面后保留。该功能仅用于本地演示；生产部署必须由 OIDC 或 API Gateway 注入可信身份，浏览器不能自行声明租户和 ACL 组。
+身份保存在 `localStorage`；切换身份时自动隔离并切换对应会话记录与文档管理视图。生产部署请切换 `ATLASOPS_AUTH_MODE=jwt` 并由认证网关注入 Bearer Token。
+
+## 三个工作视图
+
+### 1. 知识问答（`chatView`）
+
+```text
+用户输入 + 最近 10 轮 history
+  -> POST /api/v1/qa/stream (SSE)
+  -> live trace -> live token -> answer (citations, evidence, TTFT, usage, resolved_query) -> done
+```
+
+- 实时展示阶段耗时、`TTFT`、消耗 Token 数及中英多轮指代消解结果（`多轮消解：...`）。
+- 回答中的 `[S1]` 与底部引用芯片均可点击，自动定位右侧证据卡并高亮 `<mark>` 对应原文片段。
+- 对话历史按 `tenant::user` 持久化在 `localStorage`，刷新页面后自动恢复当前身份的最近对话与最后一次证据侧栏。
+- 无权限或无证据时展示 `证据不足 · 已拒答`；引用校验未通过时 fail-closed 拦截。
+
+### 2. 文档上传（`uploadView`）
+
+- 支持拖拽或选择 `.md`、`.markdown`、`.txt` 与带文本层的 `.pdf`，调用 `POST /api/v1/documents/uploads` 并轮询 `GET /api/v1/ingestion-jobs/{job_id}`，失败时可点击重试（`POST .../retry`）。
+- 展示 SHA-256 去重命中状态、父子块数量、任务尝试次数与耗时。
+
+### 3. 文档管理与审计（`documentsView`）
+
+- 调用 `GET /api/v1/documents` 展示当前租户且当前身份 ACL 有权访问的逻辑文档与完整版本树（无权限文档不暴露任何元数据）。
+- 租户管理员（`tenant_admin`）可直接执行：
+  - **回切历史版本**：`POST /api/v1/documents/{logical_document_id}/revisions/{revision_id}/activate`
+  - **删除文档**：`DELETE /api/v1/documents/{logical_document_id}`
+  - **对账索引**：`POST /api/v1/admin/reconcile`（检测并修复 DB 与 Qdrant 漂移）
+- 右侧「租户审计日志」面板调用 `GET /api/v1/admin/audit-events` 实时展示租户级操作留痕（普通 `employee` 自动提示仅管理员可读）。
 
 ## 前端文件
 
 | 文件 | 职责 |
 |---|---|
-| `static/index.html` | 语义化页面结构、聊天/上传视图和表单 |
-| `static/styles.css` | 响应式视觉样式、证据卡、进度与引用高亮 |
-| `static/app.js` | 身份、连接状态、聊天、引用跳转和证据侧栏 |
-| `static/upload.js` | 文件选择/拖放、上传请求、任务轮询和重试 |
-| `web.py` | `/`、`/ui` 页面响应和静态路径常量 |
+| `static/index.html` | 顶部身份/角色栏、左侧导航与三大工作视图 |
+| `static/styles.css` | 响应式样式、证据高亮、文档版本树与审计卡片样式 |
+| `static/app.js` | 身份持久化、按身份隔离聊天历史、SSE 流式渲染与引用高亮跳转 |
+| `static/upload.js` | 文档拖放上传、去重展示、任务轮询与重试 |
+| `static/documents.js` | 文档/版本树渲染、版本回切、删除、索引对账与审计日志面板 |
+| `web.py` | `/` 与 `/ui` 页面路由与静态目录常量 |
 
-`app.js` 仅向 `upload.js` 暴露冻结的 `AtlasCore` 对象，不引入全局业务状态。
+## 自动化与真实浏览器 E2E 验收
 
-## 测试
-
-`tests/test_ui.py` 验证：
-
-- `/` 与 `/ui` 返回完整应用壳。
-- HTML 包含聊天、证据侧栏、上传表单和全部静态脚本。
-- CSS 与两个 JS 静态资源返回正确内容类型。
-- 页面连接真实问答、上传和任务状态接口。
-- 静态资源不依赖外部 HTTPS CDN。
-
-`tests/test_qa.py` 额外验证 `AnswerResult.evidence` 与 API `evidence[]` 的 `S1`、版本和 `cited` 标记。
-
-## 当前边界
-
-- 这是单页最小演示界面，不是完整管理系统。
-- 对话消息保存在浏览器当前页面；刷新后只保留身份，不持久化聊天历史。
-- 上传页面不提供文档列表、删除或版本对比；这些能力可复用现有 API 继续扩展。
-- QA 表单调用 `GroundedQAService`；多轮检索接口已独立提供给后续接入。
-- 前端无构建步骤，仍通过 API 契约测试与静态资源冒烟测试验证。
+- 静态与接口契约测试：[tests/test_ui.py](../tests/test_ui.py) 验证 HTML 壳、3 个本地 JS 脚本（无外部 `https://`）、CSS 与关键路由绑定。
+- 真实浏览器 E2E：[scripts/e2e_browser_verify.mjs](../scripts/e2e_browser_verify.mjs) 驱动无头 Edge CDP 连接真实后端 + DeepSeek，跑通 6 项端到端断言并录制实机演示视频 [docs/demo.webm](demo.webm)。

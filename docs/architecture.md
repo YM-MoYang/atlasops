@@ -1,72 +1,63 @@
-# AtlasOps 系统架构
+# AtlasOps 系统架构（v2.0.0）
 
-![AtlasOps v1.0.0 架构图](architecture.svg)
+![AtlasOps v2.0.0 架构图](architecture.svg)
 
 ## 目标
 
-构建一个支持多租户、可引用溯源、可评测、可审计的企业 RAG 知识库。第一版聚焦研发运维场景，使用公开技术文档和模拟企业制度复刻数据权限、版本冲突和引用校验等真实约束。
+构建一个支持多租户、可引用溯源、可评测、可审计的企业 RAG 知识库 / SRE Evidence Copilot，聚焦研发运维场景的权限隔离、版本冲突、原生流式可信问答与工程化可复现验收。
 
-## 核心链路
+## 核心在线链路
 
 ```text
-Web UI / API client
-  -> FastAPI REST + SSE
-  -> trusted tenant/user/groups context
-  -> deterministic conversation resolver
+Web UI (Chat / Upload / Document Management & Audit) / API client
+  -> FastAPI REST + SSE (/readyz, /metrics, sliding-window rate limiter)
+  -> HS256 Bearer JWT / hybrid / dev_headers trusted context
+  -> deterministic EN/ZH conversation resolver (zero LLM)
   -> rule-based multi-hop planner
   -> tenant + ACL + current + effective-date pre-filter
-  -> bge-m3 Dense (Qdrant) + BM25 Sparse
+  -> bge-m3 Dense (Qdrant, cached) + BM25 Sparse (fingerprint-cached)
   -> weighted RRF
-  -> bge-reranker-base Cross-Encoder
-  -> chunk dedupe + fused evidence + stale-version rejection
-  -> grounded evidence pack
-  -> citation source/quote/span validation
-  -> structured answer + evidence + stage trace
+  -> bge-reranker-base Cross-Encoder (cached)
+  -> chunk dedupe + fused evidence + stale-version DB recheck
+  -> XML-escaped grounded evidence pack
+  -> DeepSeek / OpenAI-compatible native token stream (stream: true)
+  -> verbatim quote/span & cross-script citation validation (fail-closed)
+  -> live SSE tokens + structured answer + TTFT/usage + evidence + stage trace
 ```
 
-## 离线摄取
+## 离线摄取、持久 Worker 与一致性
 
 ```text
 Upload / revision
-  -> ACL group validation
-  -> SHA256 dedupe
-  -> content-addressed object storage
-  -> queued ingestion job
-  -> Markdown / TXT / text-PDF parsing
-  -> parent-child chunking
-  -> current-revision gate
-  -> atomic Dense replacement (old revision points removed)
-  -> succeeded / failed + retry + duration
+  -> ACL group validation + rate limit + immutable audit_logs
+  -> SHA-256 dedupe + content-addressed object storage
+  -> queued ingestion_jobs (BackgroundTasks in dev / persistent atlasops.worker in prod)
+  -> Markdown / TXT / text-PDF parsing -> parent-child chunking
+  -> current-revision gate -> atomic Dense replacement + BM25 cache invalidation
+  -> succeeded / failed + retry + stale-running crash recovery
 
-Delete / activate revision
-  -> tenant_admin + matching document ACL
-  -> DB + Qdrant + object-store consistency
-  -> late stale ingestion jobs cannot republish old revisions
+List / Activate / Delete / Reconcile
+  -> GET /api/v1/documents (strict tenant + ACL filtering)
+  -> tenant_admin + matching ACL for delete / activate revision
+  -> DB <-> Qdrant reconciler (detect & repair missing/stale vectors)
+  -> audit_logs compliance trail + GET /api/v1/admin/audit-events
 ```
 
-## 权限边界
+## 权限与安全边界
 
-- `tenant_id`、用户组和角色由认证服务注入。
-- 检索请求必须包含租户和用户组过滤条件。
-- 模型不能修改租户和用户组等安全上下文。
-- 管理员权限不会隐式绕过文档 ACL。
+- 生产模式（`ATLASOPS_AUTH_MODE=jwt`）强制校验 HS256 Bearer JWT 签名、`exp`、`iss` 与租户/组/角色声明，拒绝明文开发头。
+- 检索与文档列表均在数据源层执行租户与 ACL 前置过滤，并对命中结果做数据库 `is_current` 与有效期二次复核。
+- 模型无法修改租户和用户组上下文；`tenant_admin` 同样受文档 ACL 约束。
+- 证据经 XML 实体转义包裹，并经 `CitationValidator` 逐字原文 span 校验（已通过 12 项真实 DeepSeek Prompt Injection 红队验证）。
 
-## 引用契约
+## 可观测性与 CI
 
-每条引用使用 `source_id`、逻辑文档 ID、版本 ID、chunk ID 和页码定位。生成结果中的引用编号必须来自本次证据包，否则拒绝该回答。
+- SSE 事件：`trace -> live token -> answer (TTFT & usage) -> done`，失败为 `error -> done(failed)`。
+- 运维端点：`GET /health`、`GET /readyz`（校验 DB + Qdrant）、`GET /metrics`（Prometheus 文本格式）。
+- 持续集成：[.github/workflows/ci.yml](../.github/workflows/ci.yml) 在每次提交自动执行锁文件校验、Ruff、140 项 Pytest（含 Alembic 迁移回放）、种子契约、150 题零泄露回归门禁与全部前端 JS 语法检查。
 
-## 可观测性
+## 明确非目标
 
-- SSE 事件：`trace -> token -> answer -> done`，失败为 `error -> done(failed)`。
-- Trace 阶段：retrieval、evidence_pack、generation、citation_validation、total。
-- 摄取任务返回 status、attempts、error_message、起止时间和 duration_ms。
-- UI 展示回答阶段耗时、证据侧栏、引用跳转、上传进度与失败重试。
-
-## 第一版非目标
-
-- 外部系统写操作和流程执行。
-- 任意代码执行或远程命令调用。
-- 邮件与工单系统集成。
-- 自主规划、工具循环和无人确认的业务操作。
-- 用大模型自评分代替人工和规则验证。
-
+- 自主 Agent 工具循环、任意代码执行或无人审批的外部工单写回。
+- 扫描件 OCR 与复杂多端 SaaS 连接器。
+- 用大模型自评分代替规则/公开数据集验证。
